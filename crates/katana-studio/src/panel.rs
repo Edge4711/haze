@@ -124,6 +124,7 @@ impl Panel {
                 sw: None, ty: None, variant: None,
                 sections: vec![
                     sec("AMP", "Patch_0", 16..48, Filter::None),
+                    sec("CABINET", "Patch_2", 35..36, Filter::None),
                     // solo EQ + solo delay (MkII V2): engage with the SOLO switch on the Amp tab
                     sec("SOLO FX", "Patch_Mk2V2", 0..999, Filter::None),
                     sec("CONTOUR", "Contour(1)", 0..999, Filter::None),
