@@ -67,7 +67,7 @@ impl Device {
         watch_hotplug(tx.clone());
         thread::Builder::new()
             .name("katana-midi".into())
-            .spawn(move || Actor { rx, tx: tx2, emit: Box::new(emit), conn: None, pending: VecDeque::new() }.run())
+            .spawn(move || Actor { rx, tx: tx2, emit: Box::new(emit), conn: None, pending: VecDeque::new(), quiet: Quiet::default() }.run())
             .expect("spawn midi thread");
         Device { tx }
     }
@@ -83,12 +83,43 @@ struct Conn {
     dev: u8,
 }
 
+/// A short window after we load a preset into the amp. In editor mode the amp reports what the
+/// load did to it (defaults of a changed TYPE, panel LED states) the same way it reports a knob
+/// turn. The editor already holds the patch it just sent, so those reports are not edits.
+#[derive(Default)]
+struct Quiet(Option<Instant>);
+
+impl Quiet {
+    fn start(&mut self, d: Duration) {
+        self.0 = Some(Instant::now() + d);
+    }
+    fn active(&self) -> bool {
+        self.0.is_some_and(|t| Instant::now() < t)
+    }
+}
+
+#[cfg(test)]
+mod quiet_tests {
+    use super::*;
+
+    #[test]
+    fn window_opens_and_closes() {
+        let mut q = Quiet::default();
+        assert!(!q.active(), "closed until a load has happened");
+        q.start(Duration::from_secs(60));
+        assert!(q.active());
+        q.start(Duration::ZERO);
+        assert!(!q.active());
+    }
+}
+
 struct Actor {
     rx: Receiver<Msg>,
     tx: Sender<Msg>,
     emit: Box<dyn Fn(Event) + Send>,
     conn: Option<Conn>,
     pending: VecDeque<Cmd>,
+    quiet: Quiet,
 }
 
 const RQ1_TIMEOUT: Duration = Duration::from_millis(800);
@@ -96,6 +127,8 @@ const RQ1_TIMEOUT: Duration = Duration::from_millis(800);
 const DT1_GAP: Duration = Duration::from_millis(10);
 /// Time the amp needs to reload a block's defaults after a TYPE change.
 const TYPE_RELOAD: Duration = Duration::from_millis(80);
+/// How long after a load the amp's reports still count as its reaction to it (see [`Quiet`]).
+const AUDITION_SETTLE: Duration = Duration::from_millis(600);
 
 impl Actor {
     fn run(mut self) {
@@ -157,7 +190,10 @@ impl Actor {
                 let msgs = p.dt1_messages(self.dev(), sysex::TEMP_PATCH, true);
                 self.send_bulk(&msgs, None)?;
                 thread::sleep(TYPE_RELOAD);
-                self.send_bulk(&msgs, None)
+                let sent = self.send_bulk(&msgs, None);
+                // reports queued during the load are handled after this command returns: inside the window
+                self.quiet.start(AUDITION_SETTLE);
+                sent
             }
             Cmd::Param { rel, data } => {
                 // Coalesce a burst of knob moves: keep only the latest value per address.
@@ -359,7 +395,7 @@ impl Actor {
         if d.addr == sysex::CURRENT_PATCH_NUMBER && d.data.len() >= 2 {
             (self.emit)(Event::CurrentSlot(d.data[1]));
             self.pending.push_back(Cmd::ReadTemp);
-        } else if d.addr >= sysex::TEMP_PATCH && d.addr < sysex::TEMP_PATCH + sysex::lin(0x0001_0000) {
+        } else if d.addr >= sysex::TEMP_PATCH && d.addr < sysex::TEMP_PATCH + sysex::lin(0x0001_0000) && !self.quiet.active() {
             (self.emit)(Event::TempEdited { rel: d.addr - sysex::TEMP_PATCH, data: d.data });
         }
     }
