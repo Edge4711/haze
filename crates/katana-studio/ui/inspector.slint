@@ -280,128 +280,6 @@ component RowCell inherits Rectangle {
 
 component Caption inherits Silk { }
 
-/// Segment of a pill-shaped segmented control. Disabled segments explain themselves on hover.
-component SegBtn inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    in property <bool> enabled: true;
-    in property <string> hint;
-    in property <color> accent: T.accent;
-    in property <bool> stretch: true;
-    /// drive bars (0..5) left of the label, -1 none
-    in property <int> bars: -1;
-    /// small engine tag right of the label ("PC" on voicings only the PC engine has), "" none
-    in property <string> badge;
-    /// latch chip inside the segment (amp VARIATION rides on the type it modifies)
-    in property <bool> chip;
-    in property <bool> chip-on;
-    callback clicked;
-    callback chip-clicked;
-    min-width: t.preferred-width + 28px + (bars >= 0 ? 26px : 0) + (active && bars < 0 ? 16px : 0)
-        + (badge != "" ? 30px : 0) + (chip ? 92px : 0);
-    horizontal-stretch: stretch ? 1 : 0;
-    height: T.h-md;
-    border-radius: T.r;
-    background: active
-        ? root.accent.with-alpha(0.14)
-        : ta.has-hover && enabled ? T.fill-hover : T.fill;
-    border-width: 1px;
-    border-color: active ? root.accent.with-alpha(0.45) : T.fill-hover;
-    HorizontalLayout {
-        alignment: center;
-        spacing: 7px;
-        // label stays centred in the part the chip leaves free
-        padding-right: root.chip ? 90px : 0;
-        if root.bars >= 0: VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 19px;
-                height: 12px;
-                for i in 5: Rectangle {
-                    x: i * 4px;
-                    y: parent.height - self.height;
-                    width: 3px;
-                    height: 4px + i * 2px;
-                    border-radius: T.r-xs;
-                    background: i < root.bars
-                        ? (root.enabled ? T.drive(root.bars) : T.text-off)
-                        : T.knob-tick;
-                }
-            }
-        }
-        // the drive bars already mark the type: no second indicator beside them
-        if root.active && root.bars < 0: VerticalLayout {
-            alignment: center;
-            Lamp { size: 8px; c: root.accent; lit: true; }
-        }
-        t := Text {
-            text: root.text.to-uppercase();
-            vertical-alignment: center;
-            color: active ? T.silk : enabled ? (ta.has-hover ? T.silk : T.silk-2) : T.text-off;
-            font-family: T.display;
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-        }
-        if root.badge != "": VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: bt.preferred-width + 10px;
-                height: 16px;
-                border-radius: T.r-sm;
-                border-width: 1px;
-                border-color: T.cyan.with-alpha(root.enabled ? 0.6 : 0.4);
-                bt := Text {
-                    text: root.badge;
-                    color: T.cyan.with-alpha(root.enabled ? 1 : 0.75);
-                    font-family: T.display;
-                    font-size: 10px;
-                    font-weight: 700;
-                    letter-spacing: 0.5px;
-                }
-            }
-        }
-    }
-    ta := TouchArea {
-        mouse-cursor: root.enabled ? pointer : not-allowed;
-        clicked => { if root.enabled { root.clicked(); } }
-    }
-    // declared after the segment's TouchArea so it takes its own clicks
-    if root.chip: Rectangle {
-        x: parent.width - self.width - 6px;
-        y: (parent.height - self.height) / 2;
-        width: 84px;
-        height: 22px;
-        border-radius: T.r-sm;
-        background: root.chip-on ? root.accent.with-alpha(cta.has-hover ? 0.3 : 0.22) : cta.has-hover ? T.fill-press : T.fill;
-        border-width: 1px;
-        border-color: root.chip-on ? root.accent.with-alpha(0.6) : T.fill-press;
-        HorizontalLayout {
-            alignment: center;
-            spacing: 5px;
-            VerticalLayout { alignment: center; Lamp { size: 6px; c: root.accent; lit: root.chip-on; } }
-            Text {
-                text: "VARIATION";
-                vertical-alignment: center;
-                color: root.chip-on ? T.silk : T.silk-2;
-                font-family: T.display;
-                font-size: 10px;
-                font-weight: 700;
-                letter-spacing: 0.5px;
-            }
-        }
-        cta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.chip-clicked(); }
-        }
-    }
-    if ta.has-hover && !enabled && hint != "": Tip {
-        x: (parent.width - self.width) / 2;
-        y: -30px;
-        text: root.hint;
-    }
-}
-
 component SegGroup inherits Rectangle {
     height: T.h-md;
     HorizontalLayout {
@@ -443,20 +321,26 @@ component AmpTypeBand inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
             }
             SegGroup {
-                for v in types: SegBtn {
-                    text: v.n;
-                    bars: v.g;
-                    accent: root.accent;
-                    active: dsp-voicing >= 0 ? v.d == dsp-voicing : v.f >= 0 && v.f == family;
-                    enabled: v.f >= 0 || !T.hw;
-                    // PC-only voicings carry the engine tag instead of a line of explanation
-                    badge: v.f < 0 ? "PC" : "";
-                    hint: "PC engine only";
-                    chip: self.active && v.f >= 0;
-                    chip-on: root.variation;
-                    chip-clicked => { variation-toggled(!variation); }
-                    clicked => {
-                        if v.f >= 0 { family-picked(v.f); } else { dsp-voicing-picked(v.d); }
+                for v in types: Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: tp.natural-w;
+                    tp := Pick {
+                        width: parent.width;
+                        height: parent.height;
+                        text: v.n.to-uppercase();
+                        bars: v.g;
+                        tint: root.accent;
+                        active: dsp-voicing >= 0 ? v.d == dsp-voicing : v.f >= 0 && v.f == family;
+                        enabled: v.f >= 0 || !T.hw;
+                        // PC-only voicings carry the engine tag instead of a line of explanation
+                        badge: v.f < 0 ? "PC" : "";
+                        hint: "PC engine only";
+                        chip: self.active && v.f >= 0;
+                        chip-on: root.variation;
+                        chip-clicked => { variation-toggled(!variation); }
+                        clicked => {
+                            if v.f >= 0 { family-picked(v.f); } else { dsp-voicing-picked(v.d); }
+                        }
                     }
                 }
             }
@@ -668,10 +552,10 @@ export component Inspector inherits Rectangle {
             horizontal-stretch: 0;
             alignment: center;
             SegGroup {
-                for sct[i] in sections: SegBtn {
-                    stretch: false;
-                    text: sct;
-                    accent: T.text;
+                for sct[i] in sections: Pick {
+                    height: T.h-md;
+                    text: sct.to-uppercase();
+                    tint: T.text;
                     active: i == section;
                     clicked => { section-picked(i); }
                 }
@@ -822,10 +706,10 @@ export component Inspector inherits Rectangle {
             }
             Rectangle { width: 6px; }
             SegGroup {
-                for n in [{ t: "1/4", f: 1.0 }, { t: "1/8.", f: 0.75 }, { t: "1/4T", f: 0.6667 }, { t: "1/8", f: 0.5 }, { t: "1/8T", f: 0.3333 }, { t: "1/16", f: 0.25 }]: SegBtn {
-                    stretch: false;
+                for n in [{ t: "1/4", f: 1.0 }, { t: "1/8.", f: 0.75 }, { t: "1/4T", f: 0.6667 }, { t: "1/8", f: 0.5 }, { t: "1/8T", f: 0.3333 }, { t: "1/16", f: 0.25 }]: Pick {
+                    height: T.h-md;
                     text: n.t;
-                    accent: T.text;
+                    tint: T.text;
                     active: abs(round(60000 / Math.max(bpm, 1) * n.f) - delay-ms) <= 1;
                     clicked => { root.delay-sync(round(60000 / Math.max(bpm, 1) * n.f)); }
                 }

@@ -98,6 +98,9 @@ export component Btn inherits Rectangle {
     in property <bool> active: false;
     in property <bool> enabled: true;
     in property <bool> compact: false;
+    /// round key (stage footswitches) with an icon of `icon-size`
+    in property <bool> round: false;
+    in property <length> icon-size: root.text == "" ? 20px : 16px;
     /// colour of the toggled-on state (red for destructive toggles, ...)
     in property <color> tint: T.accent;
     /// left-aligned label (menu rows)
@@ -106,7 +109,7 @@ export component Btn inherits Rectangle {
     height: compact ? T.h-sm : T.h-md;
     min-width: root.text == "" ? self.height : row.preferred-width + (menu ? 28px : compact ? 24px : 34px);
     // flat keys; the primary one is filled with the accent
-    border-radius: T.r;
+    border-radius: round ? T.r-pill : T.r;
     background: !enabled ? transparent
         : primary ? (ta.pressed ? T.accent.darker(0.15) : ta.has-hover ? T.accent-hi : T.accent)
         : active ? root.tint.with-alpha(0.16)
@@ -130,7 +133,7 @@ export component Btn inherits Rectangle {
             Icon {
                 d: root.icon;
                 filled: root.filled;
-                size: root.text == "" ? 20px : 16px;
+                size: root.icon-size;
                 tint: !enabled ? T.text-off : primary ? T.accent-ink : active ? root.tint : ta.has-hover ? T.text : T.text-2;
             }
         }

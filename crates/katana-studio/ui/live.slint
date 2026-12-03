@@ -1,46 +1,8 @@
 import { T } from "theme.slint";
 import { Paper, Silk } from "gear.slint";
-import { Icon, Icons } from "widgets.slint";
+import { Icon, Icons, Btn } from "widgets.slint";
 import { ToneRow, FxSig } from "library.slint";
 import { AmpBadge, Drive } from "art.slint";
-
-/// Stage footswitch: hex nut, domed chrome cap, silk label underneath.
-component BigStep inherits Rectangle {
-    in property <string> icon;
-    in property <string> label;
-    in property <bool> enabled: true;
-    callback clicked;
-    width: 96px;
-    height: 128px;
-    opacity: enabled ? 1 : 0.35;
-    // flat footswitch: a disc, the arrow, a darker disc while pressed
-    Rectangle {
-        y: 0;
-        width: 96px;
-        height: 96px;
-        border-radius: T.r-pill;
-        background: ta.pressed ? T.fill-press : ta.has-hover ? T.hover : T.panel-hi;
-        border-width: 1px;
-        border-color: T.edge-hi;
-        Icon {
-            d: root.icon;
-            size: 32px;
-            tint: T.text;
-        }
-    }
-    Silk {
-        y: 104px;
-        width: parent.width;
-        horizontal-alignment: center;
-        text: root.label;
-        color: ta.has-hover && enabled ? T.silk : T.silk-2;
-    }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
 
 /// Stage view: the current song huge, the next one underneath. Arrow keys, PageUp/PageDown
 /// (USB page-turner pedals send those) and the big buttons step through the list; Esc leaves.
@@ -193,26 +155,29 @@ export component LiveView inherits Rectangle {
         }
     }
 
-    BigStep {
-        x: 32px;
+    // stage footswitches: a round key, its caption underneath
+    for st[k] in [{ left: true, label: "PREV" }, { left: false, label: "NEXT" }]: VerticalLayout {
+        property <bool> ok: st.left ? root.has && selected-index > 0 : root.has-next;
+        x: st.left ? 32px : parent.width - self.width - 32px;
         y: (parent.height - self.height) / 2;
-        icon: Icons.chevron-left;
-        label: "PREV";
-        enabled: root.has && selected-index > 0;
-        clicked => {
-            root.step(-1);
-            fs.focus();
+        width: 96px;
+        height: 128px;
+        spacing: 8px;
+        Btn {
+            round: true;
+            height: 96px;
+            icon: st.left ? Icons.chevron-left : Icons.chevron-right;
+            icon-size: 32px;
+            enabled: parent.ok;
+            clicked => {
+                root.step(st.left ? -1 : 1);
+                fs.focus();
+            }
         }
-    }
-    BigStep {
-        x: parent.width - self.width - 32px;
-        y: (parent.height - self.height) / 2;
-        icon: Icons.chevron-right;
-        label: "NEXT";
-        enabled: root.has-next;
-        clicked => {
-            root.step(1);
-            fs.focus();
+        Silk {
+            horizontal-alignment: center;
+            text: st.label;
+            color: parent.ok ? T.silk : T.text-off;
         }
     }
 

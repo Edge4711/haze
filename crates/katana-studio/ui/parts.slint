@@ -94,9 +94,24 @@ export component Pick inherits Rectangle {
     in property <color> tint: T.accent;
     /// borderless segment inside a shared well (mode switches, key pickers)
     in property <bool> segment: false;
+    /// shown as a tooltip while the option is disabled
+    in property <string> hint;
+    /// drive bars (0..5) in front of the label (amp types), -1 none
+    in property <int> bars: -1;
+    /// small engine tag after the label ("PC"), "" none
+    in property <string> badge;
+    /// latch chip inside the option (amp VARIATION rides on the type it modifies)
+    in property <bool> chip: false;
+    in property <bool> chip-on: false;
     callback clicked;
+    callback chip-clicked;
     property <length> led-w: led.alpha > 0 ? 16px : 0px;
-    width: Math.min(t.preferred-width + 16px + led-w, self.max-width);
+    property <length> lead: led-w + (bars >= 0 ? 26px : 0px);
+    property <length> badge-w: badge != "" ? bt.preferred-width + 17px : 0px;
+    property <length> chip-w: chip ? 90px : 0px;
+    /// width the content wants; stretching callers put the option in a cell of this minimum
+    out property <length> natural-w: t.preferred-width + 16px + lead + badge-w + chip-w;
+    width: Math.min(natural-w, self.max-width);
     height: T.h-sm;
     border-radius: T.r-sm;
     // active = tinted, not filled: a solid accent fill is kept for the one main action (Connect)
@@ -113,9 +128,23 @@ export component Pick inherits Rectangle {
         c: root.led;
         lit: root.active || root.led-on;
     }
+    if root.bars >= 0: Rectangle {
+        x: 9px + root.led-w;
+        y: (parent.height - self.height) / 2;
+        width: 19px;
+        height: 12px;
+        for i in 5: Rectangle {
+            x: i * 4px;
+            y: parent.height - self.height;
+            width: 3px;
+            height: 4px + i * 2px;
+            border-radius: T.r-xs;
+            background: i < root.bars ? (root.enabled ? T.drive(root.bars) : T.text-off) : T.knob-tick;
+        }
+    }
     t := Text {
-        x: 8px + root.led-w;
-        width: parent.width - 16px - root.led-w;
+        x: 8px + root.lead;
+        width: parent.width - 16px - root.lead - root.badge-w - root.chip-w;
         horizontal-alignment: center;
         overflow: elide;
         text: root.text;
@@ -124,10 +153,63 @@ export component Pick inherits Rectangle {
         font-weight: 700;
         font-size: 13px;
     }
+    if root.badge != "": Rectangle {
+        x: parent.width - root.chip-w - 8px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: root.badge-w - 7px;
+        height: 16px;
+        border-radius: T.r-sm;
+        border-width: 1px;
+        border-color: T.cyan.with-alpha(root.enabled ? 0.6 : 0.4);
+    }
+    bt := Text {
+        visible: root.badge != "";
+        x: parent.width - root.chip-w - 8px - root.badge-w + 12px;
+        y: (parent.height - self.height) / 2;
+        text: root.badge;
+        color: T.cyan.with-alpha(root.enabled ? 1 : 0.75);
+        font-family: T.display;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+    }
     ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        mouse-cursor: root.enabled ? pointer : not-allowed;
+        clicked => { if root.enabled { root.clicked(); } }
+    }
+    // declared after the option's TouchArea so it takes its own clicks
+    if root.chip: Rectangle {
+        x: parent.width - self.width - 6px;
+        y: (parent.height - self.height) / 2;
+        width: 84px;
+        height: 22px;
+        border-radius: T.r-sm;
+        background: root.chip-on ? root.tint.with-alpha(cta.has-hover ? 0.3 : 0.22) : cta.has-hover ? T.fill-press : T.fill;
+        border-width: 1px;
+        border-color: root.chip-on ? root.tint.with-alpha(0.6) : T.fill-press;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 5px;
+            VerticalLayout { alignment: center; Lamp { size: 6px; c: root.tint; lit: root.chip-on; } }
+            Text {
+                text: "VARIATION";
+                vertical-alignment: center;
+                color: root.chip-on ? T.silk : T.silk-2;
+                font-family: T.display;
+                font-size: 10px;
+                font-weight: 700;
+                letter-spacing: 0.5px;
+            }
+        }
+        cta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.chip-clicked(); }
+        }
+    }
+    if ta.has-hover && !enabled && hint != "": Tip {
+        x: (parent.width - self.width) / 2;
+        y: -30px;
+        text: root.hint;
     }
 }
 
