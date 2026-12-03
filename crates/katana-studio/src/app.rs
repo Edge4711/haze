@@ -3076,6 +3076,8 @@ fn unit_text(d: &katana_core::map::ParamDef, v: i16) -> Option<String> {
         "PRM_DLY_PAN_TAPTIME" => format!("{v} %"),
         // pitch, in semitone steps
         "PRM_FX1_PITCHSHIFT_PITCH1" | "PRM_FX1_PITCHSHIFT_PITCH2" | "PRM_FX1_PEDAL_BEND_PITCH_MAX" | "PRM_PEDAL_FX_PEDAL_BEND_PITCH_MAX" => format!("{} st", signed(v)),
+        // harmonist user scale: the interval for each note, in semitones
+        p if p.starts_with("PRM_FX1_HARMONIST_V1_HARM_") || p.starts_with("PRM_FX1_HARMONIST_V2_HARM_") => format!("{} st", signed(v)),
         // phaser step rate: OFF, 0 … 100 (the map's -1 is OFF)
         "PRM_FX1_PHASER_STEPRATE" => if v < 0 { "OFF".into() } else { v.to_string() },
         // slicer patterns are named P1 … P20
@@ -3104,8 +3106,9 @@ fn param_text(d: &katana_core::map::ParamDef, v: i16) -> String {
     {
         return format!("{v:+} dB").replace("+0 dB", "0 dB");
     }
-    // the other signed knobs (TONE, BOTTOM, LOW/HIGH, FINE, …) show their sign too
-    if d.min < 0 {
+    // the other signed knobs (TONE, BOTTOM, LOW/HIGH, FINE, …) show their sign too. Only ranges
+    // centred on zero: a -1 sentinel below a 0…100 position (PRM_KNOB_POS_*) is not a signed knob.
+    if d.min < 0 && d.min == -d.max {
         return signed(v);
     }
     v.to_string()
@@ -4094,6 +4097,15 @@ mod display_tests {
         assert_eq!(text("Patch_0", "PRM_ODDS_TONE", -7), "-7");
         assert_eq!(text("Fx(1)", "PRM_FX1_PEQ_LEVEL", 5), "+5 dB");
         assert_eq!(text("Fx(1)", "PRM_FX1_PEQ_LEVEL", 0), "0 dB");
+        assert_eq!(text("Fx(1)", "PRM_FX1_HARMONIST_V1_HARM_1", -5), "-5 st");
+        assert_eq!(text("Fx(1)", "PRM_FX1_HARMONIST_V2_HARM_12", 7), "+7 st");
+    }
+
+    #[test]
+    fn knob_positions_are_not_signed() {
+        // -1…100: a 0…100 position with a -1 sentinel, not a knob centred on zero
+        assert_eq!(text("Status", "PRM_KNOB_POS_FX", 50), "50");
+        assert_eq!(text("Status", "PRM_KNOB_POS_FX", 0), "0");
     }
 
     #[test]
