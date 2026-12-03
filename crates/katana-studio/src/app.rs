@@ -3028,6 +3028,62 @@ fn param_name(d: &katana_core::map::ParamDef) -> String {
     }
 }
 
+// BOSS index scales: the map stores the step number, the amp shows these values. Each table is
+// exactly as long as the range of every parameter that uses it (`index_tables_match_the_ranges`).
+static LOW_CUT: [&str; 18] = ["FLAT", "20 Hz", "25 Hz", "31.5 Hz", "40 Hz", "50 Hz", "63 Hz", "80 Hz", "100 Hz", "125 Hz", "160 Hz", "200 Hz", "250 Hz", "315 Hz", "400 Hz", "500 Hz", "630 Hz", "800 Hz"];
+static HIGH_CUT: [&str; 15] = ["630 Hz", "800 Hz", "1 kHz", "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz", "5 kHz", "6.3 kHz", "8 kHz", "10 kHz", "12.5 kHz", "FLAT"];
+static FREQ: [&str; 28] = [
+    "20 Hz", "25 Hz", "31.5 Hz", "40 Hz", "50 Hz", "63 Hz", "80 Hz", "100 Hz", "125 Hz", "160 Hz", "200 Hz", "250 Hz", "315 Hz", "400 Hz",
+    "500 Hz", "630 Hz", "800 Hz", "1 kHz", "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz", "5 kHz", "6.3 kHz", "8 kHz", "10 kHz",
+];
+static Q: [&str; 6] = ["0.5", "1", "2", "4", "8", "16"];
+/// 2x2 chorus crossover: 100 Hz – 4 kHz
+static XOVER: [&str; 17] = ["100 Hz", "125 Hz", "160 Hz", "200 Hz", "250 Hz", "315 Hz", "400 Hz", "500 Hz", "630 Hz", "800 Hz", "1 kHz", "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz"];
+static KEY: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+static VOWEL: [&str; 5] = ["A", "E", "I", "O", "U"];
+
+/// The scale a parameter's step number indexes into, if it has one.
+fn index_table(prm: &str) -> Option<&'static [&'static str]> {
+    let t: &'static [&'static str] = match prm {
+        "PRM_EQ_LOW_CUT" | "PRM_FX1_PEQ_LOW_CUT" | "PRM_SOLO_EQ_LOW_CUT" | "PRM_REVERB_LOWCUT" => &LOW_CUT,
+        "PRM_EQ_HIGH_CUT" | "PRM_FX1_PEQ_HIGH_CUT" | "PRM_SOLO_EQ_HIGH_CUT" | "PRM_REVERB_HICUT" | "PRM_DLY_COMMON_HICUT" | "PRM_SOLO_DELAY_HIGH_CUT" => &HIGH_CUT,
+        "PRM_EQ_LOWMID_FREQ" | "PRM_EQ_HIGHMID_FREQ" | "PRM_FX1_PEQ_LOWMID_FREQ" | "PRM_FX1_PEQ_HIGHMID_FREQ" | "PRM_SOLO_EQ_MID_FREQ" | "PRM_FX1_ACPROCESS_MID_F" => &FREQ,
+        "PRM_EQ_LOWMID_Q" | "PRM_EQ_HIGHMID_Q" | "PRM_FX1_PEQ_LOWMID_Q" | "PRM_FX1_PEQ_HIGHMID_Q" | "PRM_SOLO_EQ_MID_Q" => &Q,
+        "PRM_FX1_2x2CHORUS_XOVERF" => &XOVER,
+        "PRM_MASTER_KEY" => &KEY,
+        "PRM_FX1_HUMANIZER_VOWEL1" | "PRM_FX1_HUMANIZER_VOWEL2" => &VOWEL,
+        _ => return None,
+    };
+    Some(t)
+}
+
+/// A value with its sign (`+12`, `0`, `-7`), like the signed knobs on the amp.
+fn signed(v: i16) -> String {
+    if v == 0 { "0".into() } else { format!("{v:+}") }
+}
+
+/// Parameters whose map value counts a real unit, shown the way BOSS lists them.
+fn unit_text(d: &katana_core::map::ParamDef, v: i16) -> Option<String> {
+    Some(match d.prm {
+        // stored in tenths of a second: 1…100 = 0.1 s … 10.0 s
+        "PRM_REVERB_TIME" => format!("{}.{} s", v / 10, v % 10),
+        // delay and pre-delay times are whole milliseconds
+        "PRM_REVERB_PREDELAY" | "PRM_DLY_COMMON_DLY_TIME" | "PRM_SOLO_DELAY_TIME" | "PRM_FX1_DC30_ECHO_REPEAT_RATE"
+        | "PRM_FX1_PITCHSHIFT_PREDELAY1" | "PRM_FX1_PITCHSHIFT_PREDELAY2" | "PRM_FX1_HARMONIST_PREDELAY1" | "PRM_FX1_HARMONIST_PREDELAY2" => format!("{v} ms"),
+        // 2x2 chorus pre-delay: 0.0 … 40.0 ms in half-millisecond steps
+        "PRM_FX1_2x2CHORUS_LOW_PREDELAY" | "PRM_FX1_2x2CHORUS_HIGH_PREDELAY" => format!("{}.{} ms", v / 2, (v % 2) * 5),
+        // pan delay: share of the left delay time
+        "PRM_DLY_PAN_TAPTIME" => format!("{v} %"),
+        // pitch, in semitone steps
+        "PRM_FX1_PITCHSHIFT_PITCH1" | "PRM_FX1_PITCHSHIFT_PITCH2" | "PRM_FX1_PEDAL_BEND_PITCH_MAX" | "PRM_PEDAL_FX_PEDAL_BEND_PITCH_MAX" => format!("{} st", signed(v)),
+        // phaser step rate: OFF, 0 … 100 (the map's -1 is OFF)
+        "PRM_FX1_PHASER_STEPRATE" => if v < 0 { "OFF".into() } else { v.to_string() },
+        // slicer patterns are named P1 … P20
+        "PRM_FX1_SLICER_PATTERN" => format!("P{}", v + 1),
+        _ => return None,
+    })
+}
+
 fn param_text(d: &katana_core::map::ParamDef, v: i16) -> String {
     if is_switch(d) {
         return if v != 0 { "ON".into() } else { "OFF".into() };
@@ -3035,27 +3091,22 @@ fn param_text(d: &katana_core::map::ParamDef, v: i16) -> String {
     if let Some(l) = d.label(v) {
         return l.to_string();
     }
-    // EQ index tables (BOSS frequency / Q steps), the map only stores the index
-    const LOW_CUT: [&str; 18] = ["FLAT", "20 Hz", "25 Hz", "31.5 Hz", "40 Hz", "50 Hz", "63 Hz", "80 Hz", "100 Hz", "125 Hz", "160 Hz", "200 Hz", "250 Hz", "315 Hz", "400 Hz", "500 Hz", "630 Hz", "800 Hz"];
-    const HIGH_CUT: [&str; 15] = ["630 Hz", "800 Hz", "1 kHz", "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz", "5 kHz", "6.3 kHz", "8 kHz", "10 kHz", "12.5 kHz", "FLAT"];
-    const FREQ: [&str; 28] = [
-        "20 Hz", "25 Hz", "31.5 Hz", "40 Hz", "50 Hz", "63 Hz", "80 Hz", "100 Hz", "125 Hz", "160 Hz", "200 Hz", "250 Hz", "315 Hz", "400 Hz",
-        "500 Hz", "630 Hz", "800 Hz", "1 kHz", "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz", "5 kHz", "6.3 kHz", "8 kHz", "10 kHz",
-    ];
-    const Q: [&str; 6] = ["0.5", "1", "2", "4", "8", "16"];
-    let table: Option<&[&str]> = match d.prm {
-        "PRM_EQ_LOW_CUT" => Some(&LOW_CUT),
-        "PRM_EQ_HIGH_CUT" => Some(&HIGH_CUT),
-        "PRM_EQ_LOWMID_FREQ" | "PRM_EQ_HIGHMID_FREQ" => Some(&FREQ),
-        "PRM_EQ_LOWMID_Q" | "PRM_EQ_HIGHMID_Q" => Some(&Q),
-        _ => None,
-    };
-    if let Some(s) = table.and_then(|t| t.get(v as usize)) {
+    if let Some(t) = unit_text(d, v) {
+        return t;
+    }
+    if let Some(s) = index_table(d.prm).and_then(|t| t.get(v as usize)) {
         return s.to_string();
     }
-    // EQ gains in dB get a sign; the preamp GAIN is a plain 0–120 knob position
-    if (d.prm.contains("GAIN") && !d.prm.starts_with("PRM_PREAMP_")) || d.prm.contains("_GEQ_") || d.prm == "PRM_EQ_LEVEL" {
+    // EQ gains and levels in dB get a sign; the preamp GAIN is a plain 0–120 knob position
+    if (d.prm.contains("GAIN") && !d.prm.starts_with("PRM_PREAMP_"))
+        || d.prm.contains("_GEQ_")
+        || matches!(d.prm, "PRM_EQ_LEVEL" | "PRM_FX1_PEQ_LEVEL" | "PRM_SOLO_EQ_LEVEL")
+    {
         return format!("{v:+} dB").replace("+0 dB", "0 dB");
+    }
+    // the other signed knobs (TONE, BOTTOM, LOW/HIGH, FINE, …) show their sign too
+    if d.min < 0 {
+        return signed(v);
     }
     v.to_string()
 }
@@ -3965,5 +4016,106 @@ mod audio_cfg_tests {
         std::fs::write(dir.join("audio.conf"), "in=front:CARD=CODEC,DEV=0\nout=\nbuffer=128\nrate=48000\n").unwrap();
         assert_eq!(load_audio_cfg(&dir).channel, None);
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::{index_table, param_text};
+    use katana_core::map::{Key, ParamRef, PATCH_BLOCKS};
+
+    fn text(block: &str, prm: &'static str, v: i16) -> String {
+        let r = ParamRef::find(block, Key::Prm(prm)).unwrap_or_else(|| panic!("{block}/{prm} is not in the map"));
+        param_text(r.param, v)
+    }
+
+    #[test]
+    fn reverb_time_counts_tenths_of_a_second() {
+        let t = |v| text("Patch_1", "PRM_REVERB_TIME", v);
+        assert_eq!(t(1), "0.1 s");
+        assert_eq!(t(10), "1.0 s");
+        assert_eq!(t(30), "3.0 s");
+        assert_eq!(t(99), "9.9 s");
+        assert_eq!(t(100), "10.0 s");
+    }
+
+    #[test]
+    fn cut_filters_show_the_boss_frequencies() {
+        assert_eq!(text("Patch_1", "PRM_REVERB_LOWCUT", 0), "FLAT");
+        assert_eq!(text("Patch_1", "PRM_REVERB_LOWCUT", 1), "20 Hz");
+        assert_eq!(text("Patch_1", "PRM_REVERB_LOWCUT", 12), "250 Hz");
+        assert_eq!(text("Patch_1", "PRM_REVERB_LOWCUT", 17), "800 Hz");
+        assert_eq!(text("Patch_1", "PRM_REVERB_HICUT", 0), "630 Hz");
+        assert_eq!(text("Patch_1", "PRM_REVERB_HICUT", 10), "6.3 kHz");
+        assert_eq!(text("Patch_1", "PRM_REVERB_HICUT", 13), "12.5 kHz");
+        assert_eq!(text("Patch_1", "PRM_REVERB_HICUT", 14), "FLAT");
+        // the same scales on the other blocks that have them
+        assert_eq!(text("Delay(1)", "PRM_DLY_COMMON_HICUT", 14), "FLAT");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PEQ_HIGH_CUT", 14), "FLAT");
+        assert_eq!(text("Patch_Mk2V2", "PRM_SOLO_EQ_LOW_CUT", 0), "FLAT");
+    }
+
+    #[test]
+    fn times_show_their_unit() {
+        assert_eq!(text("Patch_1", "PRM_REVERB_PREDELAY", 10), "10 ms");
+        assert_eq!(text("Delay(1)", "PRM_DLY_COMMON_DLY_TIME", 400), "400 ms");
+        assert_eq!(text("Delay(1)", "PRM_DLY_COMMON_DLY_TIME", 2000), "2000 ms");
+        assert_eq!(text("Delay(1)", "PRM_DLY_PAN_TAPTIME", 50), "50 %");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PITCHSHIFT_PREDELAY1", 300), "300 ms");
+        assert_eq!(text("Fx(1)", "PRM_FX1_DC30_ECHO_REPEAT_RATE", 400), "400 ms");
+        // 2x2 chorus pre-delay counts half milliseconds
+        assert_eq!(text("Fx(1)", "PRM_FX1_2x2CHORUS_LOW_PREDELAY", 0), "0.0 ms");
+        assert_eq!(text("Fx(1)", "PRM_FX1_2x2CHORUS_LOW_PREDELAY", 3), "1.5 ms");
+        assert_eq!(text("Fx(1)", "PRM_FX1_2x2CHORUS_HIGH_PREDELAY", 80), "40.0 ms");
+    }
+
+    #[test]
+    fn scales_and_special_values() {
+        assert_eq!(text("Fx(1)", "PRM_FX1_2x2CHORUS_XOVERF", 0), "100 Hz");
+        assert_eq!(text("Fx(1)", "PRM_FX1_2x2CHORUS_XOVERF", 16), "4 kHz");
+        assert_eq!(text("Patch_1", "PRM_MASTER_KEY", 0), "C");
+        assert_eq!(text("Patch_1", "PRM_MASTER_KEY", 11), "B");
+        assert_eq!(text("Fx(1)", "PRM_FX1_HUMANIZER_VOWEL1", 0), "A");
+        assert_eq!(text("Fx(1)", "PRM_FX1_HUMANIZER_VOWEL1", 4), "U");
+        assert_eq!(text("Fx(1)", "PRM_FX1_SLICER_PATTERN", 0), "P1");
+        assert_eq!(text("Fx(1)", "PRM_FX1_SLICER_PATTERN", 19), "P20");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PHASER_STEPRATE", -1), "OFF");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PHASER_STEPRATE", 0), "0");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PHASER_STEPRATE", 50), "50");
+    }
+
+    #[test]
+    fn signed_values_carry_their_sign() {
+        assert_eq!(text("Fx(1)", "PRM_FX1_PITCHSHIFT_PITCH1", -24), "-24 st");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PITCHSHIFT_PITCH1", 0), "0 st");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PITCHSHIFT_PITCH1", 12), "+12 st");
+        assert_eq!(text("Patch_0", "PRM_ODDS_TONE", 12), "+12");
+        assert_eq!(text("Patch_0", "PRM_ODDS_TONE", 0), "0");
+        assert_eq!(text("Patch_0", "PRM_ODDS_TONE", -7), "-7");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PEQ_LEVEL", 5), "+5 dB");
+        assert_eq!(text("Fx(1)", "PRM_FX1_PEQ_LEVEL", 0), "0 dB");
+    }
+
+    #[test]
+    fn plain_knobs_stay_plain_numbers() {
+        assert_eq!(text("Patch_1", "PRM_REVERB_EFFECT_LEVEL", 35), "35");
+        assert_eq!(text("Patch_1", "PRM_REVERB_DENSITY", 8), "8");
+        assert_eq!(text("Patch_0", "PRM_PREAMP_A_GAIN", 60), "60");
+    }
+
+    /// A step beyond a table would show a bare number again, so every table must cover the whole
+    /// range of every parameter that uses it (and no parameter may silently drop out of it).
+    #[test]
+    fn index_tables_match_the_ranges() {
+        let mut n = 0;
+        for b in PATCH_BLOCKS {
+            for d in b.params {
+                if let Some(t) = index_table(d.prm) {
+                    assert_eq!((d.min, d.max as usize + 1), (0, t.len()), "{}/{}", b.key, d.prm);
+                    n += 1;
+                }
+            }
+        }
+        assert!(n >= 42, "only {n} parameters use a scale");
     }
 }
