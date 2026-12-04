@@ -5,6 +5,10 @@
 
 pub const ROLAND: u8 = 0x41;
 pub const MODEL_ID: [u8; 4] = [0x00, 0x00, 0x00, 0x33];
+/// KATANA Gen 3: a 3-byte model id, from a BOSS Tone Studio session captured on a KATANA-100
+/// GEN 3 (fw 1.07, issue #1). Identity family `07 05`.
+pub const GEN3_MODEL_ID: [u8; 3] = [0x01, 0x05, 0x07];
+pub const GEN3_FAMILY: [u8; 2] = [0x07, 0x05];
 pub const RQ1: u8 = 0x11;
 pub const DT1: u8 = 0x12;
 
@@ -42,10 +46,10 @@ fn checksum(bytes: &[u8]) -> u8 {
     ((128 - (sum % 128)) % 128) as u8
 }
 
-fn frame(dev: u8, cmd: u8, body: &[u8]) -> Vec<u8> {
+fn frame(model: &[u8], dev: u8, cmd: u8, body: &[u8]) -> Vec<u8> {
     let mut m = Vec::with_capacity(body.len() + 10);
     m.extend_from_slice(&[0xF0, ROLAND, dev]);
-    m.extend_from_slice(&MODEL_ID);
+    m.extend_from_slice(model);
     m.push(cmd);
     m.extend_from_slice(body);
     m.push(checksum(body));
@@ -56,13 +60,18 @@ fn frame(dev: u8, cmd: u8, body: &[u8]) -> Vec<u8> {
 pub fn dt1(dev: u8, addr: u32, data: &[u8]) -> Vec<u8> {
     let mut body = addr_bytes(addr).to_vec();
     body.extend_from_slice(data);
-    frame(dev, DT1, &body)
+    frame(&MODEL_ID, dev, DT1, &body)
 }
 
 pub fn rq1(dev: u8, addr: u32, size: u32) -> Vec<u8> {
+    rq1_model(&MODEL_ID, dev, addr, size)
+}
+
+/// RQ1 with another model id (KATANA Gen 3).
+pub fn rq1_model(model: &[u8], dev: u8, addr: u32, size: u32) -> Vec<u8> {
     let mut body = addr_bytes(addr).to_vec();
     body.extend_from_slice(&addr_bytes(size));
-    frame(dev, RQ1, &body)
+    frame(model, dev, RQ1, &body)
 }
 
 pub const IDENTITY_REQUEST: [u8; 6] = [0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7];
@@ -112,10 +121,17 @@ pub struct Dt1 {
 
 /// Parse an incoming DT1; returns None for anything else or a bad checksum.
 pub fn parse_dt1(msg: &[u8]) -> Option<Dt1> {
-    if msg.len() < 14 || msg[0] != 0xF0 || msg[1] != ROLAND || msg[3..7] != MODEL_ID || msg[7] != DT1 || *msg.last()? != 0xF7 {
+    parse_dt1_model(&MODEL_ID, msg)
+}
+
+/// [`parse_dt1`] for another model id.
+pub fn parse_dt1_model(model: &[u8], msg: &[u8]) -> Option<Dt1> {
+    let n = model.len();
+    // F0 41 dev <model> 12 <4 addr> <≥1 data> sum F7
+    if msg.len() < n + 10 || msg[0] != 0xF0 || msg[1] != ROLAND || msg[3..3 + n] != *model || msg[3 + n] != DT1 || *msg.last()? != 0xF7 {
         return None;
     }
-    let body = &msg[8..msg.len() - 2];
+    let body = &msg[4 + n..msg.len() - 2];
     if checksum(body) != msg[msg.len() - 2] {
         return None;
     }
@@ -150,6 +166,32 @@ mod tests {
         assert_eq!(d.addr, TEMP_PATCH);
         assert_eq!(d.data, b"Bohemian Rhapsod");
         assert_eq!(dt1(0, TEMP_PATCH, b"Bohemian Rhapsod"), b);
+    }
+
+    fn bytes(raw: &str) -> Vec<u8> {
+        raw.split(' ').map(|h| u8::from_str_radix(h, 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn gen3_framing_matches_the_bts_capture() {
+        // KATANA-100 GEN 3 → BOSS Tone Studio (issue #1): BASS knob report and the temp patch name
+        let knob = bytes("F0 41 10 01 05 07 12 20 00 06 02 32 26 F7");
+        let d = parse_dt1_model(&GEN3_MODEL_ID, &knob).unwrap();
+        assert_eq!(addr_bytes(d.addr), [0x20, 0x00, 0x06, 0x02]);
+        assert_eq!(d.data, [0x32]);
+        let name = bytes("F0 41 10 01 05 07 12 20 00 00 00 50 72 6F 20 4D 45 54 20 33 20 20 20 20 20 20 20 76 F7");
+        assert_eq!(parse_dt1_model(&GEN3_MODEL_ID, &name).unwrap().data, b"Pro MET 3       ");
+        // the one-byte reply under the minimum length of a 4-byte model id still parses
+        let mode = bytes("F0 41 10 01 05 07 12 7F 00 00 00 01 00 F7");
+        assert_eq!(parse_dt1_model(&GEN3_MODEL_ID, &mode).unwrap().data, [0x01]);
+        // a Gen 3 message is not a MkII one, and the other way round
+        assert_eq!(parse_dt1(&knob), None);
+        assert_eq!(parse_dt1_model(&GEN3_MODEL_ID, &bytes("F0 41 00 00 00 00 33 12 60 00 00 00 42 0C F7")), None);
+        // RQ1 frame: same header, 4-byte address and size, Roland checksum
+        assert_eq!(
+            rq1_model(&GEN3_MODEL_ID, 0x10, lin(0x2000_0000), 16),
+            bytes("F0 41 10 01 05 07 11 20 00 00 00 00 00 00 10 50 F7")
+        );
     }
 
     #[test]
