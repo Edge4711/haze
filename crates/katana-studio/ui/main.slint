@@ -194,6 +194,8 @@ export component MainWindow inherits Window {
     in property <string> ed-amp-name;
     in property <int> ed-amp-family: -1;
     in property <bool> ed-amp-var;
+    /// edited tone is a KATANA Gen 3 patch (PUSHED is an amp type there, not PC-only)
+    in property <bool> ed-gen3;
     in property <string> ed-chain-name;
     in property <[ChainOpt]> chain-presets;
     callback chain-preset(int);
@@ -580,6 +582,7 @@ export component MainWindow inherits Window {
                     is-amp: insp-is-amp;
                     amp-family: ed-amp-family;
                     amp-var: ed-amp-var;
+                    gen3: ed-gen3;
                     dsp-voicing: dsp-voicing;
                     extra: insp-extra;
                     eq-curve: insp-eq-curve;

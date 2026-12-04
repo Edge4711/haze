@@ -292,6 +292,8 @@ component SegGroup inherits Rectangle {
 /// type it modifies), then the full model list (the 5 panel types are shortcuts into those 33 models).
 component AmpTypeBand inherits Rectangle {
     in property <int> family;
+    /// KATANA Gen 3: PUSHED is a real amp type (family 5) and there are six types, no model list
+    in property <bool> gen3;
     in property <bool> variation;
     /// current model name, shown on the list key when it is none of the panel types
     in property <string> model;
@@ -306,7 +308,7 @@ component AmpTypeBand inherits Rectangle {
 
     // label, Katana family index (-1 = PC DSP engine only), PC engine voicing index
     property <[{n: string, f: int, d: int, g: int}]> types: [
-        { n: "Acoustic", f: 0, d: 0, g: 0 }, { n: "Clean", f: 1, d: 1, g: 1 }, { n: "Pushed", f: -1, d: 2, g: 2 }, { n: "Crunch", f: 2, d: 3, g: 3 },
+        { n: "Acoustic", f: 0, d: 0, g: 0 }, { n: "Clean", f: 1, d: 1, g: 1 }, { n: "Pushed", f: gen3 ? 5 : -1, d: 2, g: 2 }, { n: "Crunch", f: 2, d: 3, g: 3 },
         { n: "Lead", f: 3, d: 4, g: 4 }, { n: "Brown", f: 4, d: 5, g: 5 }, { n: "Modern", f: -1, d: 6, g: 5 },
     ];
 
@@ -351,7 +353,7 @@ component AmpTypeBand inherits Rectangle {
             Caption { text: "ALL MODELS"; }
             Pick {
  height: T.h-md;
-                text: root.off-panel ? root.model.to-uppercase() : "33 MODELS";
+                text: root.off-panel ? root.model.to-uppercase() : root.gen3 ? "6 TYPES" : "33 MODELS";
                 max-width: 220px;
                 active: root.off-panel;
                 tint: root.accent;
@@ -384,6 +386,7 @@ export component Inspector inherits Rectangle {
     in property <bool> is-amp;
     in property <int> amp-family: -1;
     in property <bool> amp-var;
+    in property <bool> gen3;
     in property <int> dsp-voicing: -1;
     // band above the knobs: 1 EQ response, 2 delay tempo sync
     in property <int> extra;
@@ -608,6 +611,7 @@ export component Inspector inherits Rectangle {
             height: root.tight ? 58px : 66px;
             family: amp-family;
             variation: amp-var;
+            gen3: root.gen3;
             dsp-voicing: dsp-voicing;
             model: root.subtitle;
             accent: root.accent;

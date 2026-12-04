@@ -328,8 +328,8 @@ fn probe(lib: &Library, tone: Option<&str>) {
         }
     };
     dev.send(Cmd::Connect);
-    if let Event::Connected { port, identity } = wait("połączenie", &mut |e| matches!(e, Event::Connected { .. })) {
-        println!("połączono: {port} · {}", identity.hex());
+    if let Event::Connected { port, identity, model } = wait("połączenie", &mut |e| matches!(e, Event::Connected { .. })) {
+        println!("połączono: {port} · {} · {}", identity.hex(), model.label());
     }
     if let Event::SlotNames(n) = wait("nazwy kanałów", &mut |e| matches!(e, Event::SlotNames(_))) {
         println!("kanały: {}", n.join(" | "));
@@ -360,12 +360,12 @@ fn probe(lib: &Library, tone: Option<&str>) {
     }
     dev.send(Cmd::ReadTemp);
     if let Event::TempPatch(p) = wait("odczyt po wysłaniu", &mut |e| matches!(e, Event::TempPatch(_))) {
-        let same = *p == t.patch;
+        let same = p.same_sound(&t.patch);
         println!("wysłano: {} · wzmacniacz gra: {} · zgodne bajt w bajt: {} · {:?}", t.name, p.name(), same, t0.elapsed());
         if !same {
-            for i in 0..katana_core::map::PATCH_BLOCKS.len() {
+            for i in 0..p.defs().len().min(t.patch.defs().len()) {
                 if p.block(i) != t.patch.block(i) {
-                    let b = &katana_core::map::PATCH_BLOCKS[i];
+                    let b = &p.defs()[i];
                     let diffs: Vec<String> = p
                         .block(i)
                         .iter()
@@ -397,10 +397,10 @@ fn find_tone<'a>(lib: &'a Library, q: &str) -> &'a katana_core::library::Tone {
 
 /// Every parameter of a patch as BLOCK.PRM=value (label for lists), the syntax `derive` takes.
 fn dump(p: &katana_core::Patch) {
-    use katana_core::map::{ParamRef, PATCH_BLOCKS};
-    for (b, bd) in PATCH_BLOCKS.iter().enumerate() {
+    use katana_core::map::ParamRef;
+    for (b, bd) in p.defs().iter().enumerate() {
         for d in bd.params.iter().filter(|d| !d.prm.is_empty()) {
-            let v = p.get(ParamRef { block: b, param: d });
+            let v = p.get(ParamRef { model: p.model(), block: b, param: d });
             let l = d.label(v).map(|l| format!("  ({l})")).unwrap_or_default();
             println!("{}.{}={v}{l}   [{}..{}] {}", bd.key, d.prm, d.min, d.max, d.name);
         }
@@ -409,13 +409,14 @@ fn dump(p: &katana_core::Patch) {
 
 /// New tone = copy of `base` with BLOCK.PRM=value changes, saved to the library.
 fn derive(lib: &mut Library, base: &str, name: &str, sets: &[String]) {
-    use katana_core::map::{ParamRef, PATCH_BLOCKS};
+    use katana_core::map::ParamRef;
     let mut p = find_tone(lib, base).patch.clone();
+    let model = p.model();
     for kv in sets {
         let Some((k, v)) = kv.split_once('=') else { return eprintln!("zły zapis: {kv}") };
         let Some((bk, prm)) = k.split_once('.') else { return eprintln!("zły klucz: {k}") };
-        let found = PATCH_BLOCKS.iter().enumerate().find(|(_, b)| b.key == bk).and_then(|(b, bd)| {
-            bd.params.iter().find(|d| d.prm == prm).map(|d| ParamRef { block: b, param: d })
+        let found = model.blocks().iter().enumerate().find(|(_, b)| b.key == bk).and_then(|(b, bd)| {
+            bd.params.iter().find(|d| d.prm == prm).map(|d| ParamRef { model, block: b, param: d })
         });
         let Some(r) = found else { return eprintln!("nie ma parametru {k}") };
         let v: i16 = match v.parse() {

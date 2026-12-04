@@ -80,7 +80,7 @@ impl Rig<'_> {
             let v = tyr.param.labels.iter().find(|(_, l)| *l == ty).map(|(v, _)| *v).unwrap_or_else(|| panic!("type {ty} missing"));
             self.p.set(tyr, v);
             if let Some(va) = va {
-                let rb = self.panel.routing_block;
+                let rb = self.panel.routing_block.expect("starter rigs are MkII");
                 self.raw(rb, va.sel, 0);
                 self.raw(rb, va.asgn, v as u8);
             }
@@ -133,7 +133,7 @@ impl Rig<'_> {
     }
     /// Chain pattern 0..6 (CHAIN 1, 2-1, 3-1, 4-1, 2-2, 3-2, 4-2).
     fn chain(&mut self, pattern: u8) {
-        let rb = self.panel.routing_block;
+        let rb = self.panel.routing_block.expect("starter rigs are MkII");
         self.raw(rb, 0, pattern);
     }
 }
@@ -292,7 +292,7 @@ pub const TEMPLATES: &[Template] = &[
             // fizz off above 6.3 kHz
             r.peq(7, (11, 1, -3), (19, 1, 3), 10);
             // EQ after the amp: it shapes the voice, not how hard the amp is driven
-            let rb = r.panel.routing_block;
+            let rb = r.panel.routing_block.expect("starter rigs are MkII");
             r.raw(rb, 2, 1);
             // the song runs at about 80 BPM: eighth-note echo, darkened repeats, low in the mix
             r.delay("DIGITAL", 375, 22, 28);
@@ -319,7 +319,7 @@ mod tests {
         for t in TEMPLATES {
             let p = t.build(&panel);
             assert_eq!(p.name().trim(), t.name);
-            let rb = panel.routing_block;
+            let rb = panel.routing_block.unwrap();
             assert!(Routing::from_bytes(p.block(rb)).pattern <= 6);
             for d in &panel.nodes {
                 if let (Some(sw), Some(va), Some(ty)) = (d.sw, d.variant, d.ty) {

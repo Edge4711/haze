@@ -4,9 +4,10 @@ use crate::panel::{group_of, NodeDef, Panel, STATUS};
 use crate::history::History;
 use crate::{BlockChip, Essential, PedalKnob, TemplateRow, MainWindow, NavItem, Opt, ParamRow, Pedal, Slot, ToneRow, T};
 use katana_core::chain::{self, Node, Routing, PATTERN_NAMES};
-use katana_core::map::{amp_family, amp_name, ParamRef, AMP_PANEL, PATCH_BLOCKS};
-use katana_core::patch::{Led, Patch};
+use katana_core::map::{amp_name, ParamRef, AMP_PANEL};
+use katana_core::patch::{Led, Patch, GEN3_AMP_FAMILY};
 use katana_core::sysex::SLOT_LABELS;
+use katana_core::Model as AmpModel;
 use katana_core::{Library, SetlistKind};
 use katana_midi::{Cmd, Device, Event};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -363,7 +364,12 @@ pub struct App {
     ui: slint::Weak<MainWindow>,
     lib: Library,
     dev: Device,
+    /// Editor panel of the edited patch's model (MkII or Gen 3).
     panel: Panel,
+    /// MkII panel: the starter rigs are built on it whatever amp is connected.
+    mk2: Panel,
+    /// Model of the connected amp.
+    amp_model: Option<AmpModel>,
 
     nav_sel: String,
     query: String,
@@ -555,6 +561,8 @@ impl App {
             lib,
             dev,
             panel: Panel::new(),
+            mk2: Panel::new(),
+            amp_model: None,
             nav_sel: "all".into(),
             query: String::new(),
             visible: vec![],
@@ -812,7 +820,7 @@ impl App {
                 match self.tag.strip_prefix('#') {
                     _ if self.tag.is_empty() => true,
                     Some(u) => t.tags.iter().any(|x| x == u),
-                    None => tone_tags(&t.patch, self.panel.amp_type).contains(&self.tag.as_str()),
+                    None => tone_tags(&t.patch).contains(&self.tag.as_str()),
                 }
             })
             .filter(|id| {
@@ -827,12 +835,12 @@ impl App {
             .collect();
         // setlists keep their running order; the library follows the chosen sort
         if matches!(self.nav_sel.as_str(), "all" | "fav") {
-            let key = |id: &String| self.lib.tone(id).map(|t| (t.name.to_lowercase(), t.modified, t.patch.get(self.panel.amp_type)));
+            let key = |id: &String| self.lib.tone(id).map(|t| (t.name.to_lowercase(), t.modified, t.patch.amp_type(), t.patch.amp_family()));
             let mut keyed: Vec<_> = self.visible.drain(..).map(|id| (key(&id), id)).collect();
             match self.sort {
                 1 => keyed.sort_by(|a, b| b.0.as_ref().map(|k| k.1).cmp(&a.0.as_ref().map(|k| k.1))),
                 2 => keyed.sort_by(|a, b| {
-                    let f = |k: &Option<(String, u64, i16)>| k.as_ref().map(|k| (amp_family(k.2).map_or(9, |x| x.0), k.2, k.0.clone()));
+                    let f = |k: &Option<(String, u64, i16, Option<(usize, bool)>)>| k.as_ref().map(|k| (k.3.map_or(9, |x| x.0), k.2, k.0.clone()));
                     f(&a.0).cmp(&f(&b.0))
                 }),
                 _ => keyed.sort_by(|a, b| a.0.as_ref().map(|k| &k.0).cmp(&b.0.as_ref().map(|k| &k.0))),
@@ -878,7 +886,7 @@ impl App {
             .chain(recent)
             .take(8)
             .map(|t| {
-                let fam = amp_family(t.patch.get(self.panel.amp_type)).map(|x| x.0);
+                let fam = t.patch.amp_family().map(|x| x.0);
                 let c = match fam {
                     Some(0) => 0xa8843f,
                     Some(1) => 0x3a78c9,
@@ -902,17 +910,18 @@ impl App {
 
     /// Starter rig cards: name, style, chain artwork (block colours in signal order, lit when on).
     fn refresh_templates(&self) {
-        let rb = self.panel.routing_block;
+        let mk2 = &self.mk2;
+        let rb = mk2.routing_block.expect("MkII routing");
         let rows: Vec<TemplateRow> = crate::templates::TEMPLATES
             .iter()
             .map(|t| {
-                let p = t.build(&self.panel);
+                let p = t.build(mk2);
                 let rt = Routing::from_bytes(p.block(rb));
                 let blocks: Vec<BlockChip> = rt
                     .layout()
                     .iter()
                     .map(|n| {
-                        let d = self.panel.node(*n);
+                        let d = mk2.node(*n);
                         BlockChip { hue: d.hue, on: d.sw.map_or(true, |r| p.get(r) != 0), is_amp: *n == Node::Amp }
                     })
                     .collect();
@@ -921,7 +930,7 @@ impl App {
                     style: s(t.style),
                     blurb: s(t.blurb),
                     hue: slint::Color::from_rgb_u8((t.hue >> 16) as u8, (t.hue >> 8) as u8, t.hue as u8),
-                    amp: s(nice(&amp_name(p.get(self.panel.amp_type)))),
+                    amp: s(nice(&amp_name(p.get(mk2.amp_type)))),
                     chain: s(nice(PATTERN_NAMES[rt.pattern as usize])),
                     fx: s(p.summary().fx_names.iter().zip(p.summary().leds.iter()).filter(|(_, l)| **l != Led::Off).map(|(n, _)| nice(n)).collect::<Vec<_>>().join(" · ")),
                     blocks: ModelRc::new(VecModel::from(blocks)),
@@ -1028,7 +1037,17 @@ impl App {
         }
     }
 
+    /// The editor panel follows the model of the edited patch.
+    fn sync_panel(&mut self) {
+        if self.panel.model != self.edit.model() {
+            self.panel = Panel::for_model(self.edit.model());
+            self.insp_section = 0;
+            self.ui().set_ed_gen3(self.edit.model() == AmpModel::Gen3);
+        }
+    }
+
     fn refresh_editor(&mut self) {
+        self.sync_panel();
         let ui = self.ui();
         let Some(id) = self.sel.clone() else {
             ui.set_has_selection(false);
@@ -1043,9 +1062,8 @@ impl App {
         ui.set_ed_tags(s(t.tags.join(", ")));
         ui.set_ed_dirty(self.edit != self.saved);
         ui.set_ed_live(self.live.as_deref() == Some(id.as_str()) && self.connected);
-        let amp = e.get(self.panel.amp_type);
         ui.set_ed_amp_name(s(nice(&sm.amp)));
-        match amp_family(amp) {
+        match e.amp_family() {
             Some((f, var)) => {
                 ui.set_ed_amp_family(f as i32);
                 ui.set_ed_amp_var(var);
@@ -1062,12 +1080,49 @@ impl App {
     // ------------------------------------------------------------------ pedalboard
 
     fn routing(&self) -> Routing {
-        Routing::from_bytes(self.edit.block(self.panel.routing_block))
+        match self.panel.routing_block {
+            Some(rb) => Routing::from_bytes(self.edit.block(rb)),
+            // Gen 3: the MkII chain pattern number in OTHER, the three positions in their blocks
+            // (BTS's MkII → Gen 3 converter copies them one to one)
+            None => {
+                let e = &self.edit;
+                let v = |b: &str, prm: &str| e.value(b, prm);
+                Routing {
+                    pattern: v("OTHER", "PRMID_PATCH_OTHER_CHAIN").clamp(0, 6) as u8,
+                    sr_post_rev: v("SENDRETURN", "PRMID_PATCH_SENDRETURN_POSITION") == 1,
+                    eq_post: v("EQ_EACH(1)", "PRMID_PATCH_EQ_EACH_POSITION") != 0,
+                    pfx_post: v("PEDALFX_COM", "PRMID_PATCH_PEDALFX_COM_POSITION") != 0,
+                }
+            }
+        }
     }
 
-    /// Patch_2 byte (variant assignments / selected colour).
+    /// Store a chain order in the edited patch (streamed live).
+    fn set_routing(&mut self, r: Routing) {
+        match self.panel.routing_block {
+            Some(rb) => self.set_raw(rb, 0, &r.to_bytes()),
+            None => {
+                let m = self.edit.model();
+                let set = |a: &mut App, b: &str, prm: &'static str, v: i16| {
+                    if let Some(r) = ParamRef::find_in(m, b, katana_core::map::Key::Prm(prm)) {
+                        a.set_param(r, v);
+                    }
+                };
+                set(self, "OTHER", "PRMID_PATCH_OTHER_CHAIN", r.pattern as i16);
+                // SEND/RETURN 0 POST AMP, 1 POST REVERB (2 PRE FV stays as it was unless moved)
+                let sr = self.edit.value("SENDRETURN", "PRMID_PATCH_SENDRETURN_POSITION");
+                if (sr == 1) != r.sr_post_rev {
+                    set(self, "SENDRETURN", "PRMID_PATCH_SENDRETURN_POSITION", r.sr_post_rev as i16);
+                }
+                set(self, "EQ_EACH(1)", "PRMID_PATCH_EQ_EACH_POSITION", r.eq_post as i16);
+                set(self, "PEDALFX_COM", "PRMID_PATCH_PEDALFX_COM_POSITION", r.pfx_post as i16);
+            }
+        }
+    }
+
+    /// Patch_2 byte (variant assignments / selected colour). MkII only.
     fn p2(&self, off: usize) -> u8 {
-        self.edit.block(self.panel.routing_block)[off]
+        self.panel.routing_block.map_or(0, |rb| self.edit.block(rb)[off])
     }
 
     fn save_ui(&self) {
@@ -1081,7 +1136,7 @@ impl App {
     }
 
     fn variant_sel(&self, d: &NodeDef) -> Option<usize> {
-        d.variant.map(|v| (self.p2(v.sel) as usize).min(2))
+        self.panel.colour(d, &self.edit).or_else(|| d.variant.map(|v| (self.p2(v.sel) as usize).min(2)))
     }
 
     fn node_on(&self, d: &NodeDef) -> bool {
@@ -1090,9 +1145,9 @@ impl App {
 
     fn type_name(&self, d: &NodeDef) -> String {
         if d.node == Node::Amp {
-            return amp_name(self.edit.get(self.panel.amp_type));
+            return self.edit.summary().amp;
         }
-        match d.ty {
+        match self.panel.ty(d, &self.edit) {
             Some(r) => {
                 let v = self.edit.get(r);
                 r.param.label(v).map(String::from).unwrap_or_else(|| format!("TYPE {v}"))
@@ -1111,7 +1166,7 @@ impl App {
                 let v = self.edit.get(*r);
                 let span = (r.param.max - r.param.min).max(1) as f32;
                 PedalKnob {
-                    label: s(if r.param.prm == "PRM_PREAMP_A_LEVEL" { "Vol".to_string() } else { crate::panel::short(r.param.name) }),
+                    label: s(if matches!(r.param.prm, "PRM_PREAMP_A_LEVEL" | "PRMID_PATCH_AMP_VOLUME") { "Vol".to_string() } else { crate::panel::short(r.param.name) }),
                     norm: ((v - r.param.min) as f32 / span).clamp(0.0, 1.0),
                     text: s(param_text(r.param, v)),
                 }
@@ -1215,10 +1270,11 @@ impl App {
         self.refresh_fx_count();
     }
 
-    /// A param of node `n` by its PRM name, among those its current type uses.
+    /// A param of node `n` by its PRM name (MkII or Gen 3 id), among those its current type uses.
     fn node_param(&self, n: Node, prm: &str) -> Option<ParamRef> {
         let d = self.panel.node(n);
-        d.sections.iter().flat_map(|x| self.panel.section_params(x, &self.edit)).find(|r| r.param.prm == prm)
+        let gen3 = crate::panel::gen3_prm(prm);
+        self.panel.sections(d, &self.edit).iter().flat_map(|x| self.panel.section_params(x, &self.edit)).find(|r| r.param.prm == prm || Some(r.param.prm) == gen3)
     }
 
     /// Inspector band above the knobs: EQ response curve, delay tempo sync.
@@ -1228,7 +1284,7 @@ impl App {
             Some(Node::Eq) if self.insp_section == 0 => {
                 use crate::eqcurve::*;
                 let g = |prm: &str| self.node_param(Node::Eq, prm).map_or(0, |r| self.edit.get(r));
-                let geq = self.panel.node(Node::Eq).ty.is_some_and(|r| self.edit.get(r) == 1);
+                let geq = self.panel.ty(self.panel.node(Node::Eq), &self.edit).is_some_and(|r| self.edit.get(r) == 1);
                 let (c, fill) = if geq {
                     let mut b = [0f32; 10];
                     for (i, x) in b.iter_mut().enumerate() {
@@ -1297,23 +1353,24 @@ impl App {
         ui.set_insp_has_sw(d.sw.is_some());
         ui.set_insp_on(self.node_on(d));
         ui.set_insp_variant(self.variant_sel(d).map_or(-1, |c| c as i32));
-        let (types, cur): (Vec<Opt>, i32) = if n == Node::Amp {
+        let (types, cur): (Vec<Opt>, i32) = if n == Node::Amp && self.panel.model == AmpModel::Mk2 {
             ((0..=32).map(|v| Opt { value: v, label: s(amp_name(v as i16)) }).collect(), self.edit.get(self.panel.amp_type) as i32)
-        } else if let Some(r) = d.ty {
+        } else if let Some(r) = if n == Node::Amp { Some(self.panel.amp_type) } else { self.panel.ty(d, &self.edit) } {
             (r.param.labels.iter().map(|(v, l)| Opt { value: *v as i32, label: s(l) }).collect(), self.edit.get(r) as i32)
         } else {
             (vec![], -1)
         };
         ui.set_insp_types(ModelRc::new(VecModel::from(types)));
         ui.set_insp_type(cur);
-        self.insp_section = self.insp_section.min(d.sections.len() - 1);
-        ui.set_insp_sections(ModelRc::new(VecModel::from(d.sections.iter().map(|x| s(nice(x.name))).collect::<Vec<_>>())));
+        let sections = self.panel.sections(d, &self.edit);
+        self.insp_section = self.insp_section.min(sections.len() - 1);
+        ui.set_insp_sections(ModelRc::new(VecModel::from(sections.iter().map(|x| s(nice(x.name))).collect::<Vec<_>>())));
         ui.set_insp_section(self.insp_section as i32);
         // switch and type live in the drawer header; amp TYPE in the grid
         let skip = |r: &ParamRef| {
-            [d.sw, d.ty, Some(self.panel.amp_type)].iter().flatten().any(|x| x.block == r.block && std::ptr::eq(x.param, r.param))
+            [d.sw, self.panel.ty(d, &self.edit), Some(self.panel.amp_type)].iter().flatten().any(|x| x.block == r.block && std::ptr::eq(x.param, r.param))
         };
-        self.insp_rows = self.panel.section_params(&d.sections[self.insp_section], &self.edit).into_iter().filter(|r| !skip(r)).collect();
+        self.insp_rows = self.panel.section_params(&sections[self.insp_section], &self.edit).into_iter().filter(|r| !skip(r)).collect();
         // Amp tab: one centred row of grouped controls (gain | tone | output | solo), half a
         // column between groups. Must match the 92px cell × `k` of ui/inspector.slint.
         if n == Node::Amp && self.insp_section == 0 {
@@ -1431,8 +1488,9 @@ impl App {
         let mut b = self.edit.block(block).to_vec();
         b[off..off + bytes.len()].copy_from_slice(bytes);
         self.edit.set_block(block, &b);
-        if self.is_live() && block != STATUS {
-            self.dev.send(Cmd::Param { rel: PATCH_BLOCKS[block].addr + off as u32, data: bytes.to_vec() });
+        let status = self.edit.model() == AmpModel::Mk2 && block == STATUS;
+        if self.is_live() && !status {
+            self.dev.send(Cmd::Param { rel: self.edit.defs()[block].addr + off as u32, data: bytes.to_vec() });
         }
     }
 
@@ -1456,7 +1514,7 @@ impl App {
         if n == Node::Amp {
             let at = self.panel.amp_type;
             self.set_param(at, v);
-            if let Some((f, var)) = amp_family(v) {
+            if let (AmpModel::Mk2, Some((f, var))) = (self.edit.model(), self.edit.amp_family()) {
                 self.set_status_byte(0, f as u8);
                 self.set_status_byte(12, var as u8);
             }
@@ -1465,12 +1523,11 @@ impl App {
             return;
         }
         let d = self.panel.node(n);
-        let (ty, var) = (d.ty, d.variant);
+        let (ty, var, rb) = (self.panel.ty(d, &self.edit), d.variant, self.panel.routing_block);
         let Some(ty) = ty else { return };
         self.set_param(ty, v);
-        if let Some(va) = var {
+        if let (Some(va), Some(rb)) = (var, rb) {
             let c = self.p2(va.sel).min(2) as usize;
-            let rb = self.panel.routing_block;
             self.set_raw(rb, va.asgn + c, &[v as u8]);
         }
         self.refresh_pedal(n);
@@ -1480,9 +1537,15 @@ impl App {
 
     fn set_node_variant(&mut self, n: Node, c: usize) {
         let d = self.panel.node(n);
+        // Gen 3: every colour is a block of its own, the amp switches to it
+        if let Some(col) = d.colour.as_ref().map(|x| x.sel) {
+            self.set_param(col, c.min(2) as i16);
+            self.refresh_rig();
+            self.after_edit();
+            return;
+        }
         let (ty, var, on) = (d.ty, d.variant, self.node_on(d));
-        let (Some(ty), Some(va)) = (ty, var) else { return };
-        let rb = self.panel.routing_block;
+        let (Some(ty), Some(va), Some(rb)) = (ty, var, self.panel.routing_block) else { return };
         self.set_raw(rb, va.sel, &[c as u8]);
         let t = self.p2(va.asgn + c) as i16;
         self.set_param(ty, t);
@@ -1500,8 +1563,7 @@ impl App {
         if p.routing == self.routing() {
             return;
         }
-        let rb = self.panel.routing_block;
-        self.set_raw(rb, 0, &p.routing.to_bytes());
+        self.set_routing(p.routing);
         self.refresh_rig();
         self.after_edit();
         self.toast(format!("Chain: {}", p.name), false);
@@ -1511,8 +1573,7 @@ impl App {
         let rt = self.routing();
         match rt.moved(from, gap) {
             Some(r2) if r2 != rt => {
-                let rb = self.panel.routing_block;
-                self.set_raw(rb, 0, &r2.to_bytes());
+                self.set_routing(r2);
                 self.refresh_rig();
                 self.after_edit();
                 self.toast(format!("Chain: {}", PATTERN_NAMES[r2.pattern as usize]), false);
@@ -1534,7 +1595,11 @@ impl App {
         }
     }
 
+    /// MkII Status block (panel LEDs); the Gen 3 has none.
     fn set_status_byte(&mut self, off: usize, v: u8) {
+        if self.edit.model() != AmpModel::Mk2 {
+            return;
+        }
         let mut b = self.edit.block(STATUS).to_vec();
         b[off] = v;
         self.edit.set_block(STATUS, &b);
@@ -1831,7 +1896,7 @@ impl App {
             e.send(haze_dsp::Cmd::DrumsRestart);
         }
         let node = self.panel.node(Node::Delay);
-        let r = self.panel.section_params(&node.sections[0], &self.edit).into_iter().find(|r| r.param.name.contains("TIME"));
+        let r = self.panel.section_params(&self.panel.sections(node, &self.edit)[0], &self.edit).into_iter().find(|r| r.param.name.contains("TIME"));
         match r {
             Some(r) if self.sel.is_some() => {
                 let (lo, hi) = (r.param.min as f32, r.param.max as f32);
@@ -2274,7 +2339,7 @@ impl App {
         let node = |n: Node| self.panel.node(n);
         let find = |n: Node, keys: &[&str]| -> Option<ParamRef> {
             let nd = node(n);
-            self.panel.section_params(&nd.sections[0], e).into_iter().find(|r| keys.iter().any(|k| r.param.name.contains(k)))
+            self.panel.section_params(&self.panel.sections(nd, e)[0], e).into_iter().find(|r| keys.iter().any(|k| r.param.name.contains(k)))
         };
         let knob = |n: Node, keys: &[&str], def: f32| find(n, keys).map_or(def, norm);
         let ty = |n: Node| self.type_name(node(n)).to_uppercase();
@@ -2304,9 +2369,7 @@ impl App {
 
         // a param by block and PRM name, raw value (0 when the patch has no such param)
         let raw = |block: &str, prm: &str| {
-            katana_core::map::block_index(block)
-                .and_then(|b| PATCH_BLOCKS[b].params.iter().find(|d| d.prm == prm).map(|param| e.get(ParamRef { block: b, param })))
-                .unwrap_or(0) as f32
+            e.value(block, prm) as f32
         };
         // pre-amp placement follows the chain pattern the patch uses
         let layout = self.routing().layout();
@@ -2700,14 +2763,15 @@ impl App {
 
     fn on_device(&mut self, e: Event) {
         match e {
-            Event::Connected { port, identity } => {
+            Event::Connected { port, identity, model } => {
                 // one line on stderr: what a bug report needs to tell the models and firmwares apart
-                eprintln!("katana: {port} · {}", identity.hex());
+                eprintln!("katana: {port} · {} · {}", identity.hex(), model.label());
                 self.connected = true;
+                self.amp_model = Some(model);
                 let ui = self.ui();
                 ui.set_connected(true);
                 ui.set_conn_text(s("Online"));
-                self.toast("Connected to Katana MkII", false);
+                self.toast(format!("Connected to {}", model.label()), false);
             }
             Event::Disconnected(why) => {
                 self.connected = false;
@@ -2871,12 +2935,12 @@ fn abbr(name: &str) -> String {
 /// Silkscreen colour: dark on bright enclosures, cream on dark ones.
 /// Library tags derived from the patch: amp family plus an "ambient" flag for clean tones
 /// with both delay and reverb on.
-fn tone_tags(p: &Patch, amp_type: ParamRef) -> Vec<&'static str> {
+fn tone_tags(p: &Patch) -> Vec<&'static str> {
     let mut v = vec![];
-    let fam = amp_family(p.get(amp_type)).map(|(f, _)| f);
+    let fam = p.amp_family().map(|(f, _)| f);
     match fam {
         Some(0 | 1) => v.push("clean"),
-        Some(2) => v.push("crunch"),
+        Some(2 | 5) => v.push("crunch"),
         Some(3) => v.push("lead"),
         Some(4) => v.push("hi-gain"),
         _ => {}
@@ -3009,8 +3073,17 @@ fn audio_debug(m: &haze_dsp::Meters, d: &haze_dsp::Params, ip: f32, op: f32) {
 }
 
 /// Group of an amp-head control on the Amp tab: drive, tone stack, output, solo.
+/// The MkII id of a parameter: Gen 3 ids map through BTS's converter table, so one set of
+/// display rules (units, scales, names) serves both models.
+fn mk2_id(prm: &'static str) -> &'static str {
+    katana_core::convert::mk2_equivalent(prm).unwrap_or(prm)
+}
+
 fn amp_head_group(prm: &str) -> &'static str {
+    let prm = katana_core::convert::mk2_equivalent(prm).unwrap_or(prm);
     match prm {
+        // Gen 3 GAIN converts from the MkII knob position
+        "PRM_KNOB_POS_GAIN" => "Preamp",
         "PRM_PREAMP_A_GAIN" => "Preamp",
         "PRM_PREAMP_A_BASS" | "PRM_PREAMP_A_MIDDLE" | "PRM_PREAMP_A_TREBLE" | "PRM_PREAMP_A_PRESENCE" => "Tone",
         "PRM_PREAMP_A_SOLO_SW" | "PRM_PREAMP_A_SOLO_LEVEL" => "Solo",
@@ -3021,7 +3094,7 @@ fn amp_head_group(prm: &str) -> &'static str {
 /// Inspector label of a parameter. One name per concept across the app: the preamp
 /// output is "Volume" (as on the amp's panel), the solo switch is "Solo Boost".
 fn param_name(d: &katana_core::map::ParamDef) -> String {
-    match d.prm {
+    match mk2_id(d.prm) {
         "PRM_PREAMP_A_LEVEL" => "Volume".into(),
         _ if d.name == "SOLO SW" => "Solo Boost".into(),
         _ => nice(&d.name.replace('_', " ")),
@@ -3064,7 +3137,7 @@ fn signed(v: i16) -> String {
 
 /// Parameters whose map value counts a real unit, shown the way BOSS lists them.
 fn unit_text(d: &katana_core::map::ParamDef, v: i16) -> Option<String> {
-    Some(match d.prm {
+    Some(match mk2_id(d.prm) {
         // stored in tenths of a second: 1…100 = 0.1 s … 10.0 s
         "PRM_REVERB_TIME" => format!("{}.{} s", v / 10, v % 10),
         // delay and pre-delay times are whole milliseconds
@@ -3096,13 +3169,16 @@ fn param_text(d: &katana_core::map::ParamDef, v: i16) -> String {
     if let Some(t) = unit_text(d, v) {
         return t;
     }
-    if let Some(s) = index_table(d.prm).and_then(|t| t.get(v as usize)) {
+    let prm = mk2_id(d.prm);
+    if let Some(s) = index_table(prm).and_then(|t| t.get(v as usize)) {
         return s.to_string();
     }
     // EQ gains and levels in dB get a sign; the preamp GAIN is a plain 0–120 knob position
-    if (d.prm.contains("GAIN") && !d.prm.starts_with("PRM_PREAMP_"))
-        || d.prm.contains("_GEQ_")
-        || matches!(d.prm, "PRM_EQ_LEVEL" | "PRM_FX1_PEQ_LEVEL" | "PRM_SOLO_EQ_LEVEL")
+    // (0–100 on the Gen 3, converted from the MkII knob position)
+    if (prm.contains("GAIN") && !prm.starts_with("PRM_PREAMP_") && !prm.starts_with("PRM_KNOB_POS_"))
+        || prm.contains("_GEQ_")
+        || d.prm.contains("_GE10_")
+        || matches!(prm, "PRM_EQ_LEVEL" | "PRM_FX1_PEQ_LEVEL" | "PRM_SOLO_EQ_LEVEL")
     {
         return format!("{v:+} dB").replace("+0 dB", "0 dB");
     }
@@ -3213,8 +3289,16 @@ fn bind(ui: &MainWindow) {
     ui.on_amp_family(|f| with_app(|a| {
         a.dsp_voicing = None;
         let var = a.ui().get_ed_amp_var();
-        let (_, n, vv) = AMP_PANEL[f as usize];
         let at = a.panel.amp_type;
+        if a.edit.model() == AmpModel::Gen3 {
+            // Gen 3: six types, VARIATION is a switch of its own
+            let Some(&t) = GEN3_AMP_FAMILY.get(f as usize) else { return };
+            a.set_param(at, t);
+            a.refresh_editor();
+            a.after_edit();
+            return;
+        }
+        let Some(&(_, n, vv)) = AMP_PANEL.get(f as usize) else { return };
         a.set_param(at, if var { vv } else { n });
         a.set_status_byte(0, f as u8);
         a.set_status_byte(12, var as u8);
@@ -3223,7 +3307,15 @@ fn bind(ui: &MainWindow) {
     }));
     ui.on_amp_variation(|var| with_app(|a| {
         let at = a.panel.amp_type;
-        let fam = amp_family(a.edit.get(at)).map(|x| x.0).unwrap_or(1);
+        if a.edit.model() == AmpModel::Gen3 {
+            if let Some(r) = ParamRef::find_in(AmpModel::Gen3, "AMP", katana_core::map::Key::Prm("PRMID_PATCH_AMP_PREAMP_VARIATION")) {
+                a.set_param(r, var as i16);
+            }
+            a.refresh_editor();
+            a.after_edit();
+            return;
+        }
+        let fam = a.edit.amp_family().map(|x| x.0).unwrap_or(1);
         let (_, n, vv) = AMP_PANEL[fam];
         a.set_param(at, if var { vv } else { n });
         a.set_status_byte(0, fam as u8);
@@ -3714,7 +3806,7 @@ fn bind(ui: &MainWindow) {
     // Starter rigs: copy the template into the library and open it on the rig
     ui.on_template_use(|i| with_app(|a| {
         let Some(t) = crate::templates::TEMPLATES.get(i as usize) else { return };
-        let p = t.build(&a.panel);
+        let p = t.build(&a.mk2);
         match a.lib.add_patch(p, "Haze starter rig", t.blurb) {
             Ok((id, new)) => {
                 a.nav_sel = "all".into();
@@ -3848,6 +3940,9 @@ fn bind(ui: &MainWindow) {
         if a.sel.is_none() {
             return;
         }
+        if !fit_to_amp(a) {
+            return;
+        }
         let name = a.edit.name();
         // read the slot first so its current content lands in the library, then write
         a.pending_write = Some((slot as u8, a.edit.clone(), name));
@@ -3873,9 +3968,47 @@ fn bind(ui: &MainWindow) {
     }));
 }
 
+/// Makes the tone on screen playable on the connected amp. A MkII tone headed for a Gen 3 is
+/// converted (BOSS Tone Studio's own table), stored as a new library tone and opened in its
+/// place. A Gen 3 tone cannot go back to a MkII. False: nothing to send.
+fn fit_to_amp(a: &mut App) -> bool {
+    let Some(amp) = a.amp_model else { return true };
+    if a.sel.is_none() || a.edit.model() == amp {
+        return true;
+    }
+    if amp != AmpModel::Gen3 {
+        a.toast(format!("This tone is for the {}, the connected amp is a {}", a.edit.model().label(), amp.label()), true);
+        return false;
+    }
+    let src = a.sel.clone().unwrap_or_default();
+    let origin = a.lib.tone(&src).map(|t| t.origin.clone()).unwrap_or_default();
+    let (g3, lost) = katana_core::convert::mk2_to_gen3(&a.edit);
+    let origin = if origin.is_empty() { "Converted from MkII".to_string() } else { format!("Converted from MkII · {origin}") };
+    match a.lib.add_patch(g3, &origin, "") {
+        Ok((id, _)) => {
+            a.refresh_nav();
+            a.refresh_list();
+            a.select(&id);
+            if lost.is_empty() {
+                a.toast("Converted to KATANA Gen 3 and saved as a new tone", false);
+            } else {
+                a.toast(format!("Converted to KATANA Gen 3. Types with no Gen 3 equivalent were replaced in: {}", lost.join(", ")), false);
+            }
+            true
+        }
+        Err(e) => {
+            a.toast(e.to_string(), true);
+            false
+        }
+    }
+}
+
 fn audition(a: &mut App) {
     if !a.connected {
         a.toast("Amp not connected", true);
+        return;
+    }
+    if !fit_to_amp(a) {
         return;
     }
     let Some(id) = a.sel.clone() else { return };
@@ -4024,8 +4157,8 @@ mod audio_cfg_tests {
 
 #[cfg(test)]
 mod display_tests {
-    use super::{index_table, param_text};
-    use katana_core::map::{Key, ParamRef, PATCH_BLOCKS};
+    use super::{index_table, mk2_id, param_text, AmpModel};
+    use katana_core::map::{Key, ParamRef};
 
     fn text(block: &str, prm: &'static str, v: i16) -> String {
         let r = ParamRef::find(block, Key::Prm(prm)).unwrap_or_else(|| panic!("{block}/{prm} is not in the map"));
@@ -4119,15 +4252,32 @@ mod display_tests {
     /// range of every parameter that uses it (and no parameter may silently drop out of it).
     #[test]
     fn index_tables_match_the_ranges() {
-        let mut n = 0;
-        for b in PATCH_BLOCKS {
-            for d in b.params {
-                if let Some(t) = index_table(d.prm) {
-                    assert_eq!((d.min, d.max as usize + 1), (0, t.len()), "{}/{}", b.key, d.prm);
-                    n += 1;
+        for (m, least) in [(AmpModel::Mk2, 42), (AmpModel::Gen3, 40)] {
+            let mut n = 0;
+            for b in m.blocks() {
+                for d in b.params {
+                    if let Some(t) = index_table(mk2_id(d.prm)) {
+                        assert_eq!((d.min, d.max as usize + 1), (0, t.len()), "{}/{}", b.key, d.prm);
+                        n += 1;
+                    }
                 }
             }
+            assert!(n >= least, "{m:?}: only {n} parameters use a scale");
         }
-        assert!(n >= 42, "only {n} parameters use a scale");
+    }
+
+    #[test]
+    fn gen3_params_read_like_their_mkii_twins() {
+        let text3 = |block: &str, prm: &'static str, v: i16| {
+            let r = ParamRef::find_in(AmpModel::Gen3, block, Key::Prm(prm)).unwrap_or_else(|| panic!("{block}/{prm}"));
+            param_text(r.param, v)
+        };
+        assert_eq!(text3("DELAY(2)", "PRMID_PATCH_DELAY_TIME", 450), "450 ms");
+        assert_eq!(text3("REVERB(1)", "PRMID_PATCH_REVERB_TIME", 25), "2.5 s");
+        assert_eq!(text3("EQ_PEQ(1)", "PRMID_PATCH_EQ_PEQ_LOW_CUT", 0), "FLAT");
+        assert_eq!(text3("EQ_PEQ(1)", "PRMID_PATCH_EQ_PEQ_LOW_GAIN", 3), "+3 dB");
+        assert_eq!(text3("EQ_GE10(1)", "PRMID_PATCH_EQ_GE10_1kHz", -4), "-4 dB");
+        assert_eq!(text3("AMP", "PRMID_PATCH_AMP_GAIN", 60), "60");
+        assert_eq!(text3("OTHER", "PRMID_PATCH_OTHER_MASTER_KEY", 6), "F#");
     }
 }
