@@ -9,7 +9,7 @@
 //! Tones are deduplicated by content hash on import, so the same patch living in
 //! five BTS livesets becomes one tone referenced by five setlists.
 
-use crate::map::block_index;
+use crate::model::Model;
 use crate::patch::Patch;
 use crate::tsl::LiveSet;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,9 @@ pub struct Tone {
     pub origin: String,
     pub created: u64,
     pub modified: u64,
+    /// Amp generation the blocks belong to (tones from before Gen 3 support are MkII).
+    #[serde(default)]
+    pub model: Model,
     /// block key → hex bytes
     pub blocks: BTreeMap<String, String>,
     #[serde(skip)]
@@ -109,9 +112,9 @@ impl Tone {
         self.blocks = self.patch.iter_blocks().map(|(k, b)| (k.to_string(), hex(b))).collect();
     }
     fn load_patch(&mut self) {
-        let mut p = Patch::default();
+        let mut p = Patch::new(self.model);
         for (k, v) in &self.blocks {
-            if let Some(i) = block_index(k) {
+            if let Some(i) = self.model.block_index(k) {
                 p.set_block(i, &unhex(v));
             }
         }
@@ -210,6 +213,7 @@ impl Library {
             origin: origin.to_string(),
             created: ts,
             modified: ts,
+            model: patch.model(),
             blocks: BTreeMap::new(),
             patch,
         };
@@ -374,6 +378,12 @@ impl Library {
 
     pub fn export_tsl(&self, name: &str, ids: &[String], path: &Path) -> io::Result<()> {
         let ts: Vec<_> = ids.iter().filter_map(|i| self.tone(i)).map(|t| (&t.patch, t.memo.as_str())).collect();
+        if ts.windows(2).any(|w| w[0].0.model() != w[1].0.model()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "MkII and Gen 3 tones cannot share one .tsl: BTS opens one model per liveset",
+            ));
+        }
         atomic_write(path, crate::tsl::write(name, &ts).as_bytes())
     }
 }

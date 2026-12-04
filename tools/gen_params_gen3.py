@@ -56,10 +56,24 @@ def width(size):
     raise SystemExit(f"unknown size {size}")
 
 
+# Arrays whose params carry the effect group first (FX_DETAIL_TWAH_MODE): the UI shows one
+# group at a time, so the group is dropped from the display name and kept in `prm`.
+GROUPED = {"PATCH_FX_DETAIL", "PATCH_PEDALFX"}
+
+
 def display(arr, prm):
-    """PRMID_PATCH_AMP_GAIN in PATCH_AMP -> GAIN"""
+    """PRMID_PATCH_AMP_POWERAMP_VARIATION in PATCH_AMP -> POWERAMP VARIATION"""
     pre = f"PRMID_{arr}_"
-    return prm[len(pre):] if prm.startswith(pre) else prm.removeprefix("PRMID_")
+    n = prm[len(pre):] if prm.startswith(pre) else prm.removeprefix("PRMID_")
+    if arr in GROUPED and "_" in n:
+        n = n.split("_", 1)[1]
+    return n.replace("_", " ")
+
+
+# BTS draws these as images, not select boxes: labels from the panel artwork (layout.div ids).
+HAND_LABELS = {
+    ("PATCH_AMP", 7): [(0, "ACOUSTIC"), (1, "CLEAN"), (2, "PUSHED"), (3, "CRUNCH"), (4, "LEAD"), (5, "BROWN")],
+}
 
 
 # --- labels from BTS layout ---------------------------------------------------
@@ -120,7 +134,7 @@ for arr in sorted({c for _, c, _ in blocks}):
     w(f"static G3_{arr}: &[ParamDef] = &[")
     for idx, e in enumerate(arrays[arr]):
         _, kind = width(e["size"])
-        lab = labels.get((arr, nibble(e["addr"])), [])
+        lab = HAND_LABELS.get((arr, nibble(e["addr"]))) or labels.get((arr, nibble(e["addr"])), [])
         span = e["max"] - e["min"] + 1
         if lab and (len(lab) * 2 < span or any(not (e["min"] <= v <= e["max"]) for v, _ in lab)):
             lab = []  # does not describe this param

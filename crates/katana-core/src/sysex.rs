@@ -58,9 +58,14 @@ fn frame(model: &[u8], dev: u8, cmd: u8, body: &[u8]) -> Vec<u8> {
 }
 
 pub fn dt1(dev: u8, addr: u32, data: &[u8]) -> Vec<u8> {
+    dt1_model(&MODEL_ID, dev, addr, data)
+}
+
+/// DT1 with another model id (KATANA Gen 3).
+pub fn dt1_model(model: &[u8], dev: u8, addr: u32, data: &[u8]) -> Vec<u8> {
     let mut body = addr_bytes(addr).to_vec();
     body.extend_from_slice(data);
-    frame(&MODEL_ID, dev, DT1, &body)
+    frame(model, dev, DT1, &body)
 }
 
 pub fn rq1(dev: u8, addr: u32, size: u32) -> Vec<u8> {

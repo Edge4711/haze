@@ -2,6 +2,7 @@
 
 pub use crate::map_gen::PATCH_BLOCKS;
 pub use crate::map_gen3::GEN3_PATCH_BLOCKS;
+use crate::model::Model;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParamKind {
@@ -76,25 +77,34 @@ pub fn block_index(key: &str) -> Option<usize> {
     PATCH_BLOCKS.iter().position(|b| b.key == key)
 }
 
-/// Address of a parameter: (block index, param) — resolved once at startup by callers.
+/// Address of a parameter: (model, block index, param) — resolved once at startup by callers.
 #[derive(Debug, Clone, Copy)]
 pub struct ParamRef {
+    pub model: Model,
     pub block: usize,
     pub param: &'static ParamDef,
 }
 
 impl ParamRef {
+    /// A MkII parameter.
     pub fn find(block: &str, prm_or_idx: Key) -> Option<ParamRef> {
-        let b = block_index(block)?;
-        let p = PATCH_BLOCKS[b].params.iter().find(|p| match prm_or_idx {
+        Self::find_in(Model::Mk2, block, prm_or_idx)
+    }
+    pub fn find_in(model: Model, block: &str, prm_or_idx: Key) -> Option<ParamRef> {
+        let b = model.block_index(block)?;
+        let p = model.blocks()[b].params.iter().find(|p| match prm_or_idx {
             Key::Prm(s) => p.prm == s,
             Key::Idx(i) => p.idx == i,
         })?;
-        Some(ParamRef { block: b, param: p })
+        Some(ParamRef { model, block: b, param: p })
+    }
+    /// Block this parameter lives in.
+    pub fn block_def(&self) -> &'static BlockDef {
+        &self.model.blocks()[self.block]
     }
     /// Linear address relative to a patch area base.
     pub fn rel_addr(&self) -> u32 {
-        PATCH_BLOCKS[self.block].addr + self.param.off as u32
+        self.block_def().addr + self.param.off as u32
     }
 }
 
@@ -146,7 +156,13 @@ pub fn amp_family(v: i16) -> Option<(usize, bool)> {
 }
 
 /// FX-block parameter groups (from BTS `PRM_FX1_<GROUP>_…` ids) → FX TYPE values using them.
+/// Gen 3 ids (`PRMID_PATCH_FX_DETAIL_<GROUP>_…`) map to the Gen 3 FX TYPE list.
 pub fn fx_group_types(prm: &str) -> Option<&'static [i16]> {
+    if let Some(rest) = prm.strip_prefix("PRMID_PATCH_FX_DETAIL_") {
+        let g = rest.split('_').next()?;
+        let i = GEN3_FX_GROUPS.iter().position(|x| *x == g)?;
+        return Some(&GEN3_FX_TYPES[i..i + 1]);
+    }
     let g = prm.strip_prefix("PRM_FX1_")?.split('_').next()?;
     Some(match g {
         "TWAH" => &[0],
@@ -182,6 +198,22 @@ pub fn fx_group_types(prm: &str) -> Option<&'static [i16]> {
     })
 }
 
+/// Gen 3 FX_DETAIL groups in FX TYPE order (T.WAH = 0 … PEDAL BEND = 30).
+const GEN3_FX_GROUPS: [&str; 31] = [
+    "TWAH", "AWAH", "PEDALWAH", "COMP", "LIMITER", "GEQ", "PEQ", "GUITARSIM", "SLOWGEAR", "WAVESYNTH", "OCTAVE",
+    "PITCHSHIFT", "HARMONIST", "ACPROCESS", "PHASER", "FLANGER", "TREMOLO", "ROTARY", "UNIV", "SLICER", "VIBRATO",
+    "RINGMOD", "HUMANIZER", "2X2CHORUS", "ACSIM", "EPHASER", "EFLANGER", "EWAH", "DC30", "HEAVYOCTAVE", "BEND",
+];
+const GEN3_FX_TYPES: [i16; 31] = {
+    let mut t = [0i16; 31];
+    let mut i = 0;
+    while i < 31 {
+        t[i] = i as i16;
+        i += 1;
+    }
+    t
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +223,19 @@ mod tests {
         assert!(sizes.contains(&("Fx(1)", 225)));
         assert!(sizes.contains(&("Patch_0", 72)));
         assert_eq!(PATCH_BLOCKS.len(), 31);
+    }
+    #[test]
+    fn gen3_fx_groups_follow_the_type_list() {
+        let ty = ParamRef::find_in(Model::Gen3, "FX(1)", Key::Idx(0)).unwrap();
+        for (i, g) in GEN3_FX_GROUPS.iter().enumerate() {
+            let prm = format!("PRMID_PATCH_FX_DETAIL_{g}_X");
+            assert_eq!(fx_group_types(&prm), Some(&[i as i16][..]), "{g}");
+            // every group has params, and the label of its type reads like the group
+            assert!(GEN3_PATCH_BLOCKS[14].params.iter().any(|p| p.prm.starts_with(&prm[..prm.len() - 1])), "{g}");
+            assert!(ty.param.label(i as i16).is_some());
+        }
+        assert_eq!(ty.param.label(23), Some("CHORUS"));
+        assert_eq!(ty.param.label(30), Some("PEDAL BEND"));
     }
     #[test]
     fn param_lookup() {
