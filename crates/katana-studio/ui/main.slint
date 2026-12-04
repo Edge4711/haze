@@ -171,6 +171,7 @@ export component MainWindow inherits Window {
     // --- amp connection
     in property <bool> connected;
     in property <string> conn-text: "Offline";
+    in property <string> amp-label: "KATANA MkII";
     in property <[Slot]> slots;
     in property <string> busy-text;
     in property <float> busy-progress: -1;
@@ -420,6 +421,7 @@ export component MainWindow inherits Window {
             hw-mode: hw-mode;
             connected: connected;
             conn-text: conn-text;
+            amp-label: amp-label;
             busy-text: busy-text;
             busy-progress: busy-progress;
             audio-running: audio-running;

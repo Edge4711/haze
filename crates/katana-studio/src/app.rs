@@ -394,6 +394,10 @@ pub struct App {
     connected: bool,
     slot_names: Vec<String>,
     cur_slot: u8,
+    /// The amp switched channel: the next edit-buffer read opens that channel in the editor.
+    follow_amp: bool,
+    /// Knob turns from the amp applied but not drawn yet (one redraw per event-loop turn).
+    remote_dirty: bool,
 
     /// signal flow currently shown on the pedalboard
     layout: Vec<Node>,
@@ -579,6 +583,8 @@ impl App {
             connected: false,
             slot_names: vec![String::new(); 9],
             cur_slot: 255,
+            follow_amp: false,
+            remote_dirty: false,
             layout: vec![],
             pedals,
             // lower deck starts on the amp, so the inspector is never an empty hole
@@ -2750,15 +2756,40 @@ impl App {
         self.ui().set_import_hint(s(hint));
     }
 
-    fn set_live_by_content(&mut self, p: &Patch) {
+    /// The amp's edit buffer, read after connecting or after a channel change. Marks the tone
+    /// it holds as live. After a channel change the editor follows the amp: the matching
+    /// library tone opens, or the channel is added to the library first. Unsaved edits on
+    /// screen stay put (the amp then plays something else, so nothing streams).
+    fn on_temp_patch(&mut self, p: &Patch) {
+        let follow = std::mem::take(&mut self.follow_amp);
         let prev = self.live.take();
-        self.live = self.lib.find_by_content(p).map(|t| t.id.clone());
-        if self.live.is_none() && self.edit == *p {
-            self.live = self.sel.clone();
+        let mut live = self.lib.find_by_content(p).map(|t| t.id.clone());
+        if live.is_none() && self.sel.is_some() && self.edit.same_sound(p) {
+            live = self.sel.clone();
         }
+        if follow && self.hw && !self.has_unsaved() {
+            if live.is_none() {
+                let label = SLOT_LABELS.get(self.cur_slot as usize).copied().unwrap_or("?");
+                match self.lib.add_patch(p.clone(), &format!("AMP · {label}"), "") {
+                    Ok((id, _)) => {
+                        live = Some(id);
+                        self.refresh_nav();
+                        self.refresh_list();
+                    }
+                    Err(e) => self.toast(e.to_string(), true),
+                }
+            }
+            if let Some(id) = live.clone().filter(|id| self.sel.as_ref() != Some(id)) {
+                self.select(&id);
+            }
+        } else if follow && self.hw && live != self.sel {
+            self.toast("The amp switched channel. Your unsaved edits stay on screen; save them, then pick the channel again", false);
+        }
+        self.live = live;
         for id in [prev, self.live.clone()].into_iter().flatten() {
             self.refresh_row(&id);
         }
+        self.ui().set_ed_live(self.is_live());
     }
 
     fn on_device(&mut self, e: Event) {
@@ -2771,10 +2802,12 @@ impl App {
                 let ui = self.ui();
                 ui.set_connected(true);
                 ui.set_conn_text(s("Online"));
+                ui.set_amp_label(s(model.label()));
                 self.toast(format!("Connected to {}", model.label()), false);
             }
             Event::Disconnected(why) => {
                 self.connected = false;
+                self.cur_slot = 255;
                 let ui = self.ui();
                 ui.set_connected(false);
                 ui.set_conn_text(s("Offline"));
@@ -2787,16 +2820,24 @@ impl App {
                 self.refresh_slots();
             }
             Event::CurrentSlot(c) => {
+                // the first report after connecting is not a switch
+                self.follow_amp = self.cur_slot != 255;
                 self.cur_slot = c;
                 self.refresh_slots();
             }
-            Event::TempPatch(p) => self.set_live_by_content(&p),
+            Event::TempPatch(p) => self.on_temp_patch(&p),
             Event::TempEdited { rel, data } => {
                 // knob turned on the amp: follow it in the editor when this tone is live
                 if self.is_live() {
-                    if self.edit.apply_rel(rel, &data) {
-                        self.refresh_editor();
-                        self.after_edit();
+                    // a knob sweep arrives as dozens of messages: apply each, draw once
+                    if self.edit.apply_rel(rel, &data) && !std::mem::replace(&mut self.remote_dirty, true) {
+                        slint::Timer::single_shot(std::time::Duration::from_millis(30), || {
+                            with_app(|a| {
+                                a.remote_dirty = false;
+                                a.refresh_editor();
+                                a.after_edit();
+                            })
+                        });
                     }
                 } else if let Some(id) = self.live.take() {
                     self.refresh_row(&id);

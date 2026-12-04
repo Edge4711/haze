@@ -85,6 +85,7 @@ export component TopBar inherits Rectangle {
     in property <bool> hw-mode;
     in property <bool> connected;
     in property <string> conn-text;
+    in property <string> amp-label: "KATANA MkII";
     in property <string> busy-text;
     in property <float> busy-progress: -1;
     in property <bool> audio-running;
@@ -222,7 +223,7 @@ export component TopBar inherits Rectangle {
                 }
                 Text {
                     // names the device and where edits go when it is not there
-                    text: root.connected ? (root.compact ? "Online" : "KATANA MkII  ·  Online")
+                    text: root.connected ? (root.compact ? "Online" : root.amp-label + "  ·  Online")
                         : root.conn-text == "Offline" ? (root.compact ? "Offline" : "Offline  ·  edits stay in Haze") : root.conn-text;
                     color: root.connected ? T.led-green : T.text-2;
                     font-size: 12px;
