@@ -3114,6 +3114,9 @@ static Q: [&str; 6] = ["0.5", "1", "2", "4", "8", "16"];
 static XOVER: [&str; 17] = ["100 Hz", "125 Hz", "160 Hz", "200 Hz", "250 Hz", "315 Hz", "400 Hz", "500 Hz", "630 Hz", "800 Hz", "1 kHz", "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz", "4 kHz"];
 static KEY: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 static VOWEL: [&str; 5] = ["A", "E", "I", "O", "U"];
+/// Pitch shifter MODE and octave RANGE, as the KATANA manuals list them.
+static PS_MODE: [&str; 4] = ["FAST", "MEDIUM", "SLOW", "MONO"];
+static OCT_RANGE: [&str; 4] = ["RANGE 1", "RANGE 2", "RANGE 3", "RANGE 4"];
 
 /// The scale a parameter's step number indexes into, if it has one.
 fn index_table(prm: &str) -> Option<&'static [&'static str]> {
@@ -3125,6 +3128,8 @@ fn index_table(prm: &str) -> Option<&'static [&'static str]> {
         "PRM_FX1_2x2CHORUS_XOVERF" => &XOVER,
         "PRM_MASTER_KEY" => &KEY,
         "PRM_FX1_HUMANIZER_VOWEL1" | "PRM_FX1_HUMANIZER_VOWEL2" => &VOWEL,
+        "PRM_FX1_PITCHSHIFT_MODE1" | "PRM_FX1_PITCHSHIFT_MODE2" => &PS_MODE,
+        "PRM_FX1_OCTAVE_RANGE" => &OCT_RANGE,
         _ => return None,
     };
     Some(t)
@@ -3806,7 +3811,11 @@ fn bind(ui: &MainWindow) {
     // Starter rigs: copy the template into the library and open it on the rig
     ui.on_template_use(|i| with_app(|a| {
         let Some(t) = crate::templates::TEMPLATES.get(i as usize) else { return };
-        let p = t.build(&a.mk2);
+        let mut p = t.build(&a.mk2);
+        // rigs are written for the MkII; a connected Gen 3 gets them converted
+        if a.amp_model == Some(AmpModel::Gen3) {
+            p = katana_core::convert::mk2_to_gen3(&p).0;
+        }
         match a.lib.add_patch(p, "Haze starter rig", t.blurb) {
             Ok((id, new)) => {
                 a.nav_sel = "all".into();
@@ -4252,7 +4261,7 @@ mod display_tests {
     /// range of every parameter that uses it (and no parameter may silently drop out of it).
     #[test]
     fn index_tables_match_the_ranges() {
-        for (m, least) in [(AmpModel::Mk2, 42), (AmpModel::Gen3, 40)] {
+        for (m, least) in [(AmpModel::Mk2, 45), (AmpModel::Gen3, 43)] {
             let mut n = 0;
             for b in m.blocks() {
                 for d in b.params {
