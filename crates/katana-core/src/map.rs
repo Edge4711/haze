@@ -1,6 +1,7 @@
 //! Static parameter map (generated from BOSS TONE STUDIO) plus hand-written semantics.
 
 pub use crate::map_gen::PATCH_BLOCKS;
+pub use crate::map_gen3::GEN3_PATCH_BLOCKS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParamKind {
@@ -10,6 +11,8 @@ pub enum ParamKind {
     I14,
     /// 16 ASCII bytes
     Text,
+    /// four 4-bit nibbles, big endian (KATANA Gen 3 delay times etc.)
+    N4,
 }
 
 #[derive(Debug)]
@@ -36,6 +39,7 @@ impl ParamDef {
             ParamKind::I7 => 1,
             ParamKind::I14 => 2,
             ParamKind::Text => 16,
+            ParamKind::N4 => 4,
         }
     }
     pub fn label(&self, v: i16) -> Option<&'static str> {
@@ -45,12 +49,14 @@ impl ParamDef {
         let raw = (v.clamp(self.min, self.max) + self.ofs) as u16;
         match self.kind {
             ParamKind::I14 => vec![((raw >> 7) & 0x7f) as u8, (raw & 0x7f) as u8],
+            ParamKind::N4 => vec![(raw >> 12) as u8 & 0xf, (raw >> 8) as u8 & 0xf, (raw >> 4) as u8 & 0xf, raw as u8 & 0xf],
             _ => vec![(raw & 0x7f) as u8],
         }
     }
     pub fn decode(&self, b: &[u8]) -> i16 {
         let raw = match self.kind {
             ParamKind::I14 => ((b[0] as i16) << 7) | b[1] as i16,
+            ParamKind::N4 => b[..4].iter().fold(0i16, |a, &x| (a << 4) | (x & 0xf) as i16),
             _ => b[0] as i16,
         };
         raw - self.ofs
