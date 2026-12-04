@@ -1,4 +1,4 @@
-//! KATANA MkII device actor.
+//! KATANA device actor (MkII and Gen 3: the Identity Reply picks the model).
 //!
 //! One thread owns the MIDI ports (ALSA on Linux, WinMM on Windows). The UI sends [`Cmd`]s, the actor emits [`Event`]s through
 //! a callback. Incoming MIDI arrives on the same channel as commands, so the thread sleeps
@@ -8,7 +8,8 @@ mod dump;
 pub use dump::sysex_dump;
 
 use katana_core::patch::Patch;
-use katana_core::sysex::{self, Identity, SLOT_COUNT};
+use katana_core::sysex::{self, Identity};
+use katana_core::Model;
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -36,7 +37,7 @@ pub enum Cmd {
 #[derive(Debug, Clone)]
 pub enum Event {
     /// `identity`: the amp's Identity Reply, kept for bug reports (MkII vs Mk1 vs firmware).
-    Connected { port: String, identity: Identity },
+    Connected { port: String, identity: Identity, model: Model },
     Disconnected(String),
     SlotNames(Vec<String>),
     CurrentSlot(u8),
@@ -81,6 +82,7 @@ struct Conn {
     out: MidiOutputConnection,
     _inp: MidiInputConnection<()>,
     dev: u8,
+    model: Model,
 }
 
 /// A short window after we load a preset into the amp. In editor mode the amp reports what the
@@ -168,7 +170,7 @@ impl Actor {
                 // some other MIDI device came or went and nothing changed for us.
                 let was = self.conn.is_some();
                 if was && self.raw_send(&sysex::IDENTITY_REQUEST).is_ok()
-                    && self.wait_midi(Duration::from_millis(400), sysex::parse_identity).is_some()
+                    && self.wait_midi(Duration::from_millis(400), identify).is_some()
                 {
                     return Ok(());
                 }
@@ -187,7 +189,8 @@ impl Actor {
                 // after the write, clobbering params that arrived in the same burst (measured on
                 // hardware: DRIVE, FX rates, levels came back from the previous tone). A second
                 // pass after the reload lands every value. Status carries the panel LED colours.
-                let msgs = p.dt1_messages(self.dev(), sysex::TEMP_PATCH, true);
+                self.same_model(&p)?;
+                let msgs = p.dt1_messages(self.dev(), self.model().temp_patch(), true);
                 self.send_bulk(&msgs, None)?;
                 thread::sleep(TYPE_RELOAD);
                 let sent = self.send_bulk(&msgs, None);
@@ -209,37 +212,41 @@ impl Actor {
                     }
                 }
                 for (rel, data) in latest {
-                    self.dt1(sysex::TEMP_PATCH + rel, &data)?;
+                    self.dt1(self.model().temp_patch() + rel, &data)?;
                 }
                 Ok(())
             }
             Cmd::WriteSlot { slot, patch } => {
-                if !(1..SLOT_COUNT).contains(&slot) {
+                let m = self.model();
+                if !(1..m.slot_count()).contains(&slot) {
                     return Err("Slot PANEL nie jest zapisywalny".into());
                 }
-                let base = sysex::user_patch(slot);
+                self.same_model(&patch)?;
+                let base = m.user_patch(slot);
                 let msgs = patch.dt1_messages(self.dev(), base, true);
-                self.send_bulk(&msgs, Some(format!("Writing {}", sysex::SLOT_LABELS[slot as usize])))?;
+                self.send_bulk(&msgs, Some(format!("Writing {}", m.slot_label(slot))))?;
                 let back = self.read_patch(base, None)?;
-                let verified = back == *patch;
+                let verified = back.same_sound(&patch);
                 (self.emit)(Event::Written { slot, verified });
                 self.read_names()
             }
             Cmd::ReadSlot(slot) => {
-                let p = self.read_patch(sysex::user_patch(slot), Some(format!("Reading {}", sysex::SLOT_LABELS[slot as usize])))?;
+                let m = self.model();
+                let p = self.read_patch(m.user_patch(slot), Some(format!("Reading {}", m.slot_label(slot))))?;
                 (self.emit)(Event::SlotPatch(slot, Box::new(p)));
                 Ok(())
             }
             Cmd::ReadAllSlots => {
                 let mut all = vec![];
-                for s in 0..SLOT_COUNT {
-                    all.push(self.read_patch(sysex::user_patch(s), Some(format!("Backing up {}", sysex::SLOT_LABELS[s as usize])))?);
+                let m = self.model();
+                for s in 0..m.slot_count() {
+                    all.push(self.read_patch(m.user_patch(s), Some(format!("Backing up {}", m.slot_label(s))))?);
                 }
                 (self.emit)(Event::AllSlots(all));
                 Ok(())
             }
             Cmd::ReadTemp => {
-                let p = self.read_patch(sysex::TEMP_PATCH, None)?;
+                let p = self.read_patch(self.model().temp_patch(), None)?;
                 (self.emit)(Event::TempPatch(Box::new(p)));
                 Ok(())
             }
@@ -257,6 +264,20 @@ impl Actor {
         self.conn.as_ref().map(|c| c.dev).unwrap_or(0)
     }
 
+    fn model(&self) -> Model {
+        self.conn.as_ref().map(|c| c.model).unwrap_or_default()
+    }
+
+    /// A patch only loads into the model it was made for: the address maps differ.
+    fn same_model(&self, p: &Patch) -> Result<(), String> {
+        let (have, amp) = (p.model(), self.model());
+        if have == amp {
+            Ok(())
+        } else {
+            Err(format!("This tone is for the {}, the connected amp is a {}", have.label(), amp.label()))
+        }
+    }
+
     fn raw_send(&mut self, m: &[u8]) -> Result<(), String> {
         let Some(c) = self.conn.as_mut() else { return Err("Amp not connected".into()) };
         if let Err(e) = c.out.send(m) {
@@ -268,7 +289,7 @@ impl Actor {
     }
 
     fn dt1(&mut self, addr: u32, data: &[u8]) -> Result<(), String> {
-        let m = sysex::dt1(self.dev(), addr, data);
+        let m = self.model().dt1(self.dev(), addr, data);
         self.raw_send(&m)
     }
 
@@ -303,13 +324,14 @@ impl Actor {
     }
 
     fn rq1(&mut self, addr: u32, size: u32) -> Result<Vec<u8>, String> {
-        let m = sysex::rq1(self.dev(), addr, size);
+        let model = self.model();
+        let m = model.rq1(self.dev(), addr, size);
         self.raw_send(&m)?;
         let mut buf = vec![0u8; size as usize];
         let mut got = 0usize;
         while got < size as usize {
             let chunk = self.wait_midi(RQ1_TIMEOUT, |m| {
-                let d = sysex::parse_dt1(m)?;
+                let d = model.parse_dt1(m)?;
                 (d.addr >= addr && d.addr < addr + size).then_some(d)
             });
             let Some(d) = chunk else { return Err(format!("No reply from the amp ({:08X})", addr)) };
@@ -322,8 +344,8 @@ impl Actor {
     }
 
     fn read_patch(&mut self, base: u32, label: Option<String>) -> Result<Patch, String> {
-        let mut p = Patch::default();
-        let blocks = katana_core::map::PATCH_BLOCKS;
+        let mut p = Patch::new(self.model());
+        let blocks = self.model().blocks();
         for (i, b) in blocks.iter().enumerate() {
             let data = self.rq1(base + b.addr, b.len as u32)?;
             p.set_block(i, &data);
@@ -336,8 +358,9 @@ impl Actor {
 
     fn read_names(&mut self) -> Result<(), String> {
         let mut names = vec![];
-        for s in 0..SLOT_COUNT {
-            let n = self.rq1(sysex::user_patch(s), 16)?;
+        let m = self.model();
+        for s in 0..m.slot_count() {
+            let n = self.rq1(m.user_patch(s), 16)?;
             names.push(String::from_utf8_lossy(&n).trim_end().to_string());
         }
         (self.emit)(Event::SlotNames(names));
@@ -367,38 +390,46 @@ impl Actor {
             }, ())
             .map_err(|e| e.to_string())?;
         let out = out.connect(&op, "katana-studio-out").map_err(|e| e.to_string())?;
-        self.conn = Some(Conn { out, _inp, dev: 0x10 });
+        self.conn = Some(Conn { out, _inp, dev: 0x10, model: Model::Mk2 });
         self.raw_send(&sysex::IDENTITY_REQUEST)?;
-        let katana = |m: &[u8]| sysex::parse_identity_full(m).filter(|i| i.family[0] == 0x33);
-        let Some(id) = self.wait_midi(Duration::from_millis(1500), katana) else {
+        let katana = |m: &[u8]| sysex::parse_identity_full(m).and_then(|i| Some((i, Model::from_identity(&i)?)));
+        let Some((id, model)) = self.wait_midi(Duration::from_millis(1500), katana) else {
             self.conn = None;
             (self.emit)(Event::Disconnected(
-                "The amp does not answer as a KATANA MkII. Other models are not supported yet: `haze sysex-dump` makes a report".into(),
+                "The amp does not answer as a KATANA MkII or Gen 3. Other models are not supported yet: `haze sysex-dump` makes a report".into(),
             ));
             return Ok(());
         };
         if let Some(c) = self.conn.as_mut() {
             c.dev = id.dev;
+            c.model = model;
         }
         // Editor mode: the amp reports knob turns and channel changes as DT1.
         self.dt1(sysex::EDITOR_COMMUNICATION_MODE, &[1])?;
-        (self.emit)(Event::Connected { port: port_name, identity: id });
+        (self.emit)(Event::Connected { port: port_name, identity: id, model });
         self.read_names()?;
-        let cur = self.rq1(sysex::CURRENT_PATCH_NUMBER, 2)?;
-        (self.emit)(Event::CurrentSlot(cur[1]));
+        let cur = self.rq1(model.current_patch_number(), 2)?;
+        (self.emit)(Event::CurrentSlot(model.decode_patch_number(&cur).unwrap_or(0)));
         self.pending.push_back(Cmd::ReadTemp);
         Ok(())
     }
 
     fn on_unsolicited(&mut self, m: &[u8]) {
-        let Some(d) = sysex::parse_dt1(m) else { return };
-        if d.addr == sysex::CURRENT_PATCH_NUMBER && d.data.len() >= 2 {
-            (self.emit)(Event::CurrentSlot(d.data[1]));
+        let model = self.model();
+        let Some(d) = model.parse_dt1(m) else { return };
+        let temp = model.temp_patch();
+        if d.addr == model.current_patch_number() && d.data.len() >= 2 {
+            (self.emit)(Event::CurrentSlot(model.decode_patch_number(&d.data).unwrap_or(0)));
             self.pending.push_back(Cmd::ReadTemp);
-        } else if d.addr >= sysex::TEMP_PATCH && d.addr < sysex::TEMP_PATCH + sysex::lin(0x0001_0000) && !self.quiet.active() {
-            (self.emit)(Event::TempEdited { rel: d.addr - sysex::TEMP_PATCH, data: d.data });
+        } else if d.addr >= temp && d.addr < temp + model.temp_span() && !self.quiet.active() {
+            (self.emit)(Event::TempEdited { rel: d.addr - temp, data: d.data });
         }
     }
+}
+
+/// A KATANA's Identity Reply (any model Haze speaks to).
+fn identify(m: &[u8]) -> Option<Model> {
+    sysex::parse_identity_full(m).and_then(|i| Model::from_identity(&i))
 }
 
 #[cfg(target_os = "linux")]
