@@ -253,7 +253,7 @@ impl Actor {
             Cmd::SelectSlot(s) => {
                 self.dt1(sysex::PATCH_SELECT, &[0, s])?;
                 (self.emit)(Event::CurrentSlot(s));
-                self.pending.push_back(Cmd::ReadTemp);
+                self.queue_read_temp();
                 Ok(())
             }
             Cmd::Shutdown => Ok(()),
@@ -414,13 +414,20 @@ impl Actor {
         Ok(())
     }
 
+    fn queue_read_temp(&mut self) {
+        if !self.pending.iter().any(|c| matches!(c, Cmd::ReadTemp)) {
+            self.pending.push_back(Cmd::ReadTemp);
+        }
+    }
+
     fn on_unsolicited(&mut self, m: &[u8]) {
         let model = self.model();
         let Some(d) = model.parse_dt1(m) else { return };
         let temp = model.temp_patch();
         if d.addr == model.current_patch_number() && d.data.len() >= 2 {
             (self.emit)(Event::CurrentSlot(model.decode_patch_number(&d.data).unwrap_or(0)));
-            self.pending.push_back(Cmd::ReadTemp);
+            // the Gen 3 reports a channel change twice; one read of the edit buffer is enough
+            self.queue_read_temp();
         } else if d.addr >= temp && d.addr < temp + model.temp_span() && !self.quiet.active() {
             (self.emit)(Event::TempEdited { rel: d.addr - temp, data: d.data });
         }
