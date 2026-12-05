@@ -346,6 +346,8 @@ enum Pending {
 enum UndoOp {
     Trash(katana_core::Trashed),
     Song { set: String, tone: String, pos: usize },
+    /// Unsaved edits the amp dropped when it switched channel: reopen them and send them back.
+    Edits { id: String, edit: Box<Patch> },
 }
 
 /// Short header label of a cpal device name.
@@ -756,6 +758,19 @@ impl App {
                 self.refresh_list();
                 self.clear_toast();
                 self.toast("Song put back", false);
+            }
+            UndoOp::Edits { id, edit } => {
+                self.clear_toast();
+                if self.lib.tone(&id).is_none() {
+                    return;
+                }
+                self.select(&id);
+                self.edit = *edit;
+                self.refresh_editor();
+                self.after_edit();
+                if self.connected {
+                    audition(self);
+                }
             }
         }
     }
@@ -2758,8 +2773,9 @@ impl App {
 
     /// The amp's edit buffer, read after connecting or after a channel change. Marks the tone
     /// it holds as live. After a channel change the editor follows the amp: the matching
-    /// library tone opens, or the channel is added to the library first. Unsaved edits on
-    /// screen stay put (the amp then plays something else, so nothing streams).
+    /// library tone opens, or the channel is added to the library first. Unsaved edits the
+    /// amp had (live) are dropped like the amp dropped them, with Undo; edits the amp never
+    /// had stay on screen (the amp then plays something else, so nothing streams).
     fn on_temp_patch(&mut self, p: &Patch) {
         let follow = std::mem::take(&mut self.follow_amp);
         let prev = self.live.take();
@@ -2767,7 +2783,11 @@ impl App {
         if live.is_none() && self.sel.is_some() && self.edit.same_sound(p) {
             live = self.sel.clone();
         }
-        if follow && self.hw && !self.has_unsaved() {
+        // live before the switch: the amp held these edits and has just dropped them, so the
+        // editor follows it (Undo brings them back); edits the amp never had stay on screen
+        let was_live = prev.is_some() && prev == self.sel;
+        let dropped = (follow && self.hw && was_live && self.has_unsaved()).then(|| (self.sel.clone().unwrap_or_default(), self.edit.clone()));
+        if follow && self.hw && (was_live || !self.has_unsaved()) {
             if live.is_none() {
                 let label = SLOT_LABELS.get(self.cur_slot as usize).copied().unwrap_or("?");
                 match self.lib.add_patch(p.clone(), &format!("AMP · {label}"), "") {
@@ -2779,7 +2799,8 @@ impl App {
                     Err(e) => self.toast(e.to_string(), true),
                 }
             }
-            if let Some(id) = live.clone().filter(|id| self.sel.as_ref() != Some(id)) {
+            // the same tone reopens too when its edits were dropped: the amp plays it as stored
+            if let Some(id) = live.clone().filter(|id| self.sel.as_ref() != Some(id) || dropped.is_some()) {
                 self.select(&id);
             }
         } else if follow && self.hw && live != self.sel {
@@ -2790,6 +2811,10 @@ impl App {
             self.refresh_row(&id);
         }
         self.ui().set_ed_live(self.is_live());
+        if let Some((id, edit)) = dropped.filter(|(_, e)| *e != self.edit) {
+            let name = edit.name();
+            self.toast_undo(format!("The amp switched channel and dropped your edits to “{name}”"), UndoOp::Edits { id, edit: Box::new(edit) });
+        }
     }
 
     fn on_device(&mut self, e: Event) {
