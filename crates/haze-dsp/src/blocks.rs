@@ -150,15 +150,56 @@ impl Gate {
 /// 50/60 Hz on the guitar input at −30 dBFS, far above any gate threshold; the amp's gain
 /// then turns it into a constant buzz. Notches are ~4 Hz wide above the fundamental, so the
 /// guitar's own notes lose at most a dB or two on a fundamental that sits right next to one.
+///
+/// The notches run in f64: their poles sit ~2.6e-4 inside the unit circle, where f32
+/// coefficients and state leave a residue of about −80 dBFS on −32 dBFS of hum. The auto-trim
+/// lifts that by up to 20 dB to just under the gate's opening level, and the libm rounding
+/// of each platform then decided whether the gate stayed shut (Linux) or chattered on the
+/// buzz (macOS). In f64 the residue is gone; five notches cost a few extra cycles per sample.
 pub struct HumFilter {
     fs: f32,
     hz: f32,
-    notch: [Biquad; 5],
+    notch: [Notch64; 5],
+}
+
+/// Biquad notch in f64 (transposed direct form II), only for the hum filter.
+#[derive(Clone, Copy, Default)]
+struct Notch64 {
+    b0: f64,
+    b1: f64,
+    a1: f64,
+    a2: f64,
+    z1: f64,
+    z2: f64,
+}
+
+impl Notch64 {
+    fn set(&mut self, f: f64, q: f64, fs: f64) {
+        let w = std::f64::consts::TAU * (f / fs).clamp(1e-5, 0.49);
+        let (c, s) = (w.cos(), w.sin());
+        let al = s / (2.0 * q);
+        let a0 = 1.0 + al;
+        self.b0 = 1.0 / a0;
+        self.b1 = -2.0 * c / a0;
+        self.a1 = -2.0 * c / a0;
+        self.a2 = (1.0 - al) / a0;
+        self.z1 = 0.0;
+        self.z2 = 0.0;
+    }
+
+    #[inline]
+    fn tick(&mut self, x: f64) -> f64 {
+        // b2 == b0 for a notch
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b0 * x - self.a2 * y;
+        y
+    }
 }
 
 impl HumFilter {
     pub fn new(fs: f32) -> Self {
-        HumFilter { fs, hz: 0.0, notch: [Biquad::new(); 5] }
+        HumFilter { fs, hz: 0.0, notch: [Notch64::default(); 5] }
     }
 
     /// `hz`: mains frequency (50 / 60), 0 = bypass. Coefficients rebuild only on change.
@@ -173,15 +214,14 @@ impl HumFilter {
                 let f = hz * (k + 1) as f32;
                 // fundamental a bit wider: mains drifts ±0.2 Hz and it carries most energy
                 let q = if k == 0 { 8.0 } else { f / 4.0 };
-                n.notch(f, q, self.fs);
-                n.reset();
+                n.set(f as f64, q as f64, self.fs as f64);
             }
         }
-        let mut y = x;
+        let mut y = x as f64;
         for n in self.notch.iter_mut() {
             y = n.tick(y);
         }
-        flush(y)
+        flush(y as f32)
     }
 }
 
