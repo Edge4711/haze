@@ -8,6 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/wiktor-jozwiak/haze?style=flat-square&color=e8703a&include_prereleases)](https://github.com/wiktor-jozwiak/haze/releases)
 [![Stars](https://img.shields.io/github/stars/wiktor-jozwiak/haze?style=flat-square&color=e2a03f)](https://github.com/wiktor-jozwiak/haze/stargazers)
+[![Discord](https://img.shields.io/badge/discord-join-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/xSnKEjVyCu)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8d8590?style=flat-square)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2021-b7410e?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
 [![Built with Claude](https://img.shields.io/badge/built%20with-Claude-d97757?style=flat-square)](#credits)
@@ -25,7 +26,7 @@
 </table>
 
 **[Tour](#tour) · [What you get](#what-you-get) · [Why it is light](#why-it-is-light) ·
-[Download](#download) · [Real numbers wanted](#real-numbers-wanted) · [Develop](#develop)**
+[Download](#download) · [Real numbers wanted](#real-numbers-wanted) · [Community](#community) · [Develop](#develop)**
 
 </div>
 
@@ -240,6 +241,12 @@ Haze, the most useful thing you can send back is **your real numbers**, not impr
 
 Open an issue with the numbers and the command you used. A bad number with a method beats a good
 number without one.
+
+## Community
+
+Questions, bug reports, captures from amps the developer does not own, tones to share: join the
+[Haze Discord](https://discord.gg/xSnKEjVyCu). Bugs and feature requests still belong in
+[issues](https://github.com/wiktor-jozwiak/haze/issues), so they do not get lost.
 
 ## Develop
 
