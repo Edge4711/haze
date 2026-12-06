@@ -81,6 +81,8 @@ fn main() {
             if dirs.is_empty() {
                 if cfg!(windows) {
                     eprintln!("Nie znaleziono biblioteki BOSS Tone Studio w %LOCALAPPDATA%\\Roland.");
+                } else if cfg!(target_os = "macos") {
+                    eprintln!("Nie znaleziono BOSS Tone Studio w ~/Library/Application Support/Roland ani na zamontowanych woluminach (/Volumes).");
                 } else {
                     eprintln!("Nie znaleziono BOSS Tone Studio na zamontowanych partycjach (/mnt, /media, /run/media).");
                 }

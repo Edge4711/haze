@@ -131,11 +131,16 @@ pub fn home_dir() -> PathBuf {
 }
 
 impl Library {
-    /// `$XDG_DATA_HOME/katana-studio` (`~/.local/share/…`); `%APPDATA%\katana-studio` on Windows.
+    /// `$XDG_DATA_HOME/katana-studio` (`~/.local/share/…`); `%APPDATA%\katana-studio` on Windows;
+    /// `~/Library/Application Support/katana-studio` on macOS.
     pub fn default_root() -> PathBuf {
         #[cfg(windows)]
         if let Some(d) = std::env::var_os("APPDATA") {
             return PathBuf::from(d).join("katana-studio");
+        }
+        #[cfg(target_os = "macos")]
+        if std::env::var_os("XDG_DATA_HOME").is_none() {
+            return home_dir().join("Library/Application Support/katana-studio");
         }
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
