@@ -515,11 +515,20 @@ pub fn find_bts_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-/// BOSS Tone Studio library dirs on mounted Windows partitions.
+/// BOSS Tone Studio library dirs on mounted Windows partitions (and, on macOS, the Mac
+/// Tone Studio's own library under ~/Library/Application Support).
 #[cfg(not(windows))]
 pub fn find_bts_dirs() -> Vec<PathBuf> {
+    let mut found = vec![];
+    #[cfg(target_os = "macos")]
+    {
+        let pref = katana_core::library::home_dir().join("Library/Application Support").join(BTS_PREF);
+        if pref.join("ID_LIST").exists() {
+            found.push(pref);
+        }
+    }
     let mut roots: Vec<PathBuf> = vec![];
-    for base in ["/mnt", "/media"] {
+    for base in ["/mnt", "/media", "/Volumes"] {
         if let Ok(rd) = std::fs::read_dir(base) {
             roots.extend(rd.flatten().map(|e| e.path()));
         }
@@ -531,7 +540,6 @@ pub fn find_bts_dirs() -> Vec<PathBuf> {
             roots.extend(rd.flatten().map(|e| e.path()));
         }
     }
-    let mut found = vec![];
     for r in roots {
         let Ok(users) = std::fs::read_dir(r.join("Users")) else { continue };
         for u in users.flatten() {
@@ -2760,6 +2768,8 @@ impl App {
         let dirs = find_bts_dirs();
         let hint = if dirs.is_empty() && cfg!(windows) {
             "No BOSS Tone Studio library found in %LOCALAPPDATA%\\Roland. Enter a .tsl file / folder below.".to_string()
+        } else if dirs.is_empty() && cfg!(target_os = "macos") {
+            "No BOSS Tone Studio library found in ~/Library/Application Support/Roland or on a mounted Windows volume. Enter a .tsl file / folder below.".to_string()
         } else if dirs.is_empty() {
             "No mounted Windows partition with BOSS Tone Studio found. Mount it (e.g. udisksctl mount -b /dev/nvme0n1p3) or enter a .tsl file / folder below.".to_string()
         } else {
@@ -3580,7 +3590,7 @@ fn bind(ui: &MainWindow) {
     }));
     ui.on_audio_device_request(|input| with_app(|a| {
         let list: Vec<haze_dsp::DeviceInfo> = haze_dsp::list_devices(input).into_iter().filter(|d| input || d.id != "default").collect();
-        let mut opts = vec![Opt { value: 0, label: s(if input { "— None (DI player only)" } else { if cfg!(windows) { "System default" } else { "System default (PipeWire)" } }) }];
+        let mut opts = vec![Opt { value: 0, label: s(if input { "— None (DI player only)" } else { if cfg!(any(windows, target_os = "macos")) { "System default" } else { "System default (PipeWire)" } }) }];
         for (i, d) in list.iter().enumerate() {
             let warn = match (d.mic, d.busy) {
                 (true, _) => "   ⚠ microphone",
@@ -4191,7 +4201,61 @@ fn watch_library(root: &std::path::Path) {
     });
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+/// macOS: kqueue on <library>/tones and /setlists. A directory's NOTE_WRITE fires when an entry
+/// is created, removed or renamed (the library saves through a temp file and a rename); blocks
+/// in kevent (no CPU while idle), same 250 ms coalescing as on Linux.
+#[cfg(target_os = "macos")]
+fn watch_library(root: &std::path::Path) {
+    use std::os::unix::ffi::OsStrExt;
+    use std::ptr::{null, null_mut};
+    let dirs: Vec<std::ffi::CString> = ["tones", "setlists"]
+        .iter()
+        .filter_map(|d| std::ffi::CString::new(root.join(d).as_os_str().as_bytes()).ok())
+        .collect();
+    let _ = std::thread::Builder::new().name("haze-library-watch".into()).spawn(move || unsafe {
+        let kq = libc::kqueue();
+        if kq < 0 {
+            return;
+        }
+        let fds: Vec<i32> = dirs.iter().map(|d| libc::open(d.as_ptr(), libc::O_EVTONLY)).filter(|fd| *fd >= 0).collect();
+        let changes: Vec<libc::kevent> = fds
+            .iter()
+            .map(|fd| libc::kevent {
+                ident: *fd as usize,
+                filter: libc::EVFILT_VNODE,
+                flags: libc::EV_ADD | libc::EV_CLEAR,
+                fflags: libc::NOTE_WRITE | libc::NOTE_DELETE | libc::NOTE_RENAME,
+                data: 0,
+                udata: null_mut(),
+            })
+            .collect();
+        let close_all = || {
+            fds.iter().for_each(|fd| { libc::close(*fd); });
+            libc::close(kq);
+        };
+        if fds.is_empty() || libc::kevent(kq, changes.as_ptr(), changes.len() as i32, null_mut(), 0, null()) < 0 {
+            return close_all();
+        }
+        let mut evs: [libc::kevent; 8] = std::mem::zeroed();
+        let quiet = libc::timespec { tv_sec: 0, tv_nsec: 250_000_000 };
+        loop {
+            if libc::kevent(kq, null(), 0, evs.as_mut_ptr(), evs.len() as i32, null()) < 0 {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                break;
+            }
+            // keep draining until the burst has been quiet for 250 ms
+            while libc::kevent(kq, null(), 0, evs.as_mut_ptr(), evs.len() as i32, &quiet) > 0 {}
+            if slint::invoke_from_event_loop(|| with_app(|a| a.reload_library())).is_err() {
+                break;
+            }
+        }
+        close_all();
+    });
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn watch_library(_root: &std::path::Path) {}
 
 #[cfg(test)]

@@ -112,7 +112,7 @@ pub fn list_devices(input: bool) -> Vec<DeviceInfo> {
     out
 }
 
-/// Windows (WASAPI) and others: every endpoint by its friendly name, e.g.
+/// Windows (WASAPI), macOS (CoreAudio) and others: every endpoint by its friendly name, e.g.
 /// `Microphone (Realtek(R) Audio)` or `IN (KATANA)`, plus the system default. WASAPI shared
 /// mode resamples (see vendor/cpal/HAZE-PATCH.md), so any rate the engine asks for opens.
 #[cfg(not(target_os = "linux"))]
@@ -202,8 +202,10 @@ impl Engine {
             let sup = dev.default_input_config().map_err(|e| e.to_string())?;
             let mut last_err = String::new();
             let mut got = None;
-            let first = (buffer * 4).clamp(512, 2048);
-            for size in [first, 1024, 2048, 4096].into_iter().filter(|s| *s >= first) {
+            // CoreAudio calls back once per IO buffer and its threads are real-time, so the
+            // capture can run at the engine's own buffer size without the ALSA slack.
+            let first = if cfg!(target_os = "macos") { buffer.clamp(64, 2048) } else { (buffer * 4).clamp(512, 2048) };
+            for size in std::iter::once(first).chain([256, 512, 1024, 2048, 4096].into_iter().filter(|s| *s > first)) {
                 let cap = (size as usize * 8).max(8192);
                 let (tx, rx) = rtrb::RingBuffer::<f32>::new(cap);
                 let sc = stream_cfg(sup.channels());
@@ -220,8 +222,9 @@ impl Engine {
                         got = Some(s);
                         ring_rx = rx;
                         // ALSA: period = buffer / 4. WASAPI hands over whole device periods
-                        // (~10 ms) up to the buffer size per callback.
-                        in_period = if cfg!(windows) { size } else { size / 4 };
+                        // (~10 ms) up to the buffer size per callback; CoreAudio's IO buffer
+                        // frame size is the callback size.
+                        in_period = if cfg!(any(windows, target_os = "macos")) { size } else { size / 4 };
                         break;
                     }
                     Err(e) => last_err = e,
@@ -304,8 +307,9 @@ fn promote_audio_thread() -> u32 {
             return 4;
         }
     }
-    // cpal's WASAPI threads already run at THREAD_PRIORITY_TIME_CRITICAL
-    u32::from(cfg!(windows))
+    // cpal's WASAPI threads already run at THREAD_PRIORITY_TIME_CRITICAL, and CoreAudio's
+    // IO threads are real-time (time-constraint policy) from the start
+    u32::from(cfg!(any(windows, target_os = "macos")))
 }
 
 fn build_in<T: SizedSample>(

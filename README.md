@@ -134,6 +134,7 @@ How the numbers above were taken (Ryzen 7 5700X, 48 kHz, release build):
 |---|---|---|
 | **Windows 10 / 11** | [haze-windows-x86_64.zip](https://github.com/wiktor-jozwiak/haze/releases/latest/download/haze-windows-x86_64.zip) | unzip, run `haze.exe` |
 | **Linux x86_64** | [haze-linux-x86_64.tar.gz](https://github.com/wiktor-jozwiak/haze/releases/latest/download/haze-linux-x86_64.tar.gz) | unpack, run `./install.sh` |
+| **macOS 11+** (Apple Silicon and Intel) | [haze-macos-universal.zip](https://github.com/wiktor-jozwiak/haze/releases/latest/download/haze-macos-universal.zip) | unzip, drag `Haze.app` to Applications |
 
 **Windows:** install the [BOSS KATANA MkII driver](https://www.boss.info/global/support/by_product/katana_mkii/updates_drivers/)
 first (the one Tone Studio uses) and close Tone Studio while Haze runs: only one program can hold the
@@ -146,6 +147,11 @@ Wayland or X11. `install.sh` puts `haze` in `~/.local/bin` with its icon and men
 ```sh
 tar xzf haze-linux-x86_64.tar.gz && haze-linux-x86_64/install.sh
 ```
+
+**macOS:** the app is ad-hoc signed, not notarized, so the first launch needs *System Settings →
+Privacy & Security → Open Anyway*. In PC mode macOS asks once for microphone access: allow it, or the
+interface's input stays silent. The library lives in `~/Library/Application Support/katana-studio`.
+Build the app yourself with `packaging/macos/make-app.sh`.
 
 Every release lists `SHA256SUMS` next to the files. All builds: [Releases](https://github.com/wiktor-jozwiak/haze/releases).
 

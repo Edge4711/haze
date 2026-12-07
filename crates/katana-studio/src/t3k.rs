@@ -216,7 +216,9 @@ pub fn authorize_url(client_id: &str, challenge: &str, state: &str, kind: Kind) 
 pub fn open_browser(url: &str) -> bool {
     #[cfg(windows)]
     let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let r = std::process::Command::new("xdg-open").arg(url).spawn();
     r.is_ok()
 }

@@ -548,5 +548,52 @@ fn watch_hotplug(tx: Sender<Msg>) {
     });
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+/// Hotplug on macOS: CoreMIDI refreshes a process's endpoint list from notifications that it
+/// delivers on the run loop of the thread that created the process's first MIDI client. That
+/// client is made here, before the actor's, and this thread runs its run loop, so the list stays
+/// current; when the KATANA's source appears or disappears, the actor re-scans. One name
+/// comparison every 1.5 s, nothing else.
+#[cfg(target_os = "macos")]
+fn watch_hotplug(tx: Sender<Msg>) {
+    use std::ffi::c_void;
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFRunLoopDefaultMode: *const c_void;
+        fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source_handled: u8) -> i32;
+    }
+    const TICK: Duration = Duration::from_millis(1500);
+    let (ready_tx, ready_rx) = channel::<()>();
+    let spawned = thread::Builder::new().name("katana-hotplug".into()).spawn(move || {
+        let inp = MidiInput::new("katana-studio-hotplug");
+        let _ = ready_tx.send(());
+        let Ok(inp) = inp else { return };
+        let names = |inp: &MidiInput| -> Vec<String> {
+            let mut v: Vec<String> = inp.ports().iter().filter_map(|p| inp.port_name(p).ok()).collect();
+            v.sort();
+            v
+        };
+        let mut last = names(&inp);
+        loop {
+            let t = Instant::now();
+            // returns at once when the run loop has no sources yet: sleep out the rest
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, TICK.as_secs_f64(), 0) };
+            if let Some(rest) = TICK.checked_sub(t.elapsed()) {
+                thread::sleep(rest);
+            }
+            let now = names(&inp);
+            if now != last {
+                last = now;
+                if tx.send(Msg::Cmd(Cmd::Hotplug)).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    if spawned.is_ok() {
+        // the actor's own client must come second (see above)
+        let _ = ready_rx.recv_timeout(Duration::from_secs(2));
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn watch_hotplug(_tx: Sender<Msg>) {}
