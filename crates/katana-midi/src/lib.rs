@@ -124,6 +124,7 @@ struct Actor {
     quiet: Quiet,
 }
 
+const EXPORT_TIMEOUT: Duration = Duration::from_secs(5);
 const RQ1_TIMEOUT: Duration = Duration::from_millis(800);
 /// Gap between bulk DT1 messages. BTS uses ~10 ms; the amp drops data when flooded.
 const DT1_GAP: Duration = Duration::from_millis(10);
@@ -225,6 +226,9 @@ impl Actor {
                 let base = m.user_patch(slot);
                 let msgs = patch.dt1_messages(self.dev(), base, true);
                 self.send_bulk(&msgs, Some(format!("Writing {}", m.slot_label(slot))))?;
+                if m == Model::Gen3 {
+                    self.commit_slot(slot)?;
+                }
                 let back = self.read_patch(base, None)?;
                 let verified = back.same_sound(&patch);
                 (self.emit)(Event::Written { slot, verified });
@@ -341,6 +345,19 @@ impl Actor {
             got += n;
         }
         Ok(buf)
+    }
+
+    /// Gen 3: make the amp load a slot just written, or it keeps playing the old sound until a
+    /// power cycle.
+    fn commit_slot(&mut self, slot: u8) -> Result<(), String> {
+        let model = self.model();
+        self.dt1(sysex::GEN3_PREVIEW_MUTE, &[1])?;
+        thread::sleep(DT1_GAP);
+        self.dt1(sysex::GEN3_EXPORT, &[0x40, slot])?;
+        let echo = |m: &[u8]| model.parse_dt1(m).filter(|d| d.addr == sysex::GEN3_EXPORT).map(|_| ());
+        self.wait_midi(EXPORT_TIMEOUT, echo).ok_or_else(|| {
+            format!("{} is written, but the amp did not confirm loading it: restart the amp to hear it", model.slot_label(slot))
+        })
     }
 
     fn read_patch(&mut self, base: u32, label: Option<String>) -> Result<Patch, String> {

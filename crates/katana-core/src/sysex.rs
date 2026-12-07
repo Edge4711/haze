@@ -37,6 +37,10 @@ pub const EDITOR_COMMUNICATION_LEVEL: u32 = lin(0x7f00_0000);
 pub const EDITOR_COMMUNICATION_MODE: u32 = lin(0x7f00_0001);
 pub const PATCH_SELECT: u32 = lin(0x7f00_0100);
 pub const PATCH_WRITE: u32 = lin(0x7f00_0104);
+/// Gen 3 only. Writing a stored patch's memory does not make the amp load it: BOSS Tone Studio
+/// follows with PREVIEW_MUTE = 1 and then EXPORT = `40 <slot>`, which the amp echoes when done.
+pub const GEN3_PREVIEW_MUTE: u32 = lin(0x7f01_0109);
+pub const GEN3_EXPORT: u32 = lin(0x7f01_010a);
 
 pub const SLOT_COUNT: u8 = 9;
 pub const SLOT_LABELS: [&str; 9] = ["PANEL", "A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4"];
