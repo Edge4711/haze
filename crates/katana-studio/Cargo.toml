@@ -1,6 +1,6 @@
 [package]
 name = "katana-studio"
-description = "Haze: tone librarian & editor for BOSS KATANA MkII on Linux and Windows"
+description = "Haze: tone librarian & editor for BOSS KATANA MkII and Gen 3 on Linux, Windows and macOS"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ name = "haze"
 path = "src/main.rs"
 
 [dependencies]
-haze-dsp = { version = "0.3.0", path = "../haze-dsp" }
+haze-dsp = { version = "0.4.0", path = "../haze-dsp" }
 katana-core = { path = "../katana-core" }
 katana-midi = { path = "../katana-midi" }
 # already in the tree via slint; golden PNGs of `haze snapshot-check`

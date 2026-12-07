@@ -1,4 +1,4 @@
-name: Support for another KATANA (Mk1, Gen 3, …)
+name: Support for another KATANA (Mk1, …)
 description: Send a read-only SysEx report so Haze can learn your amp
 title: "[amp] KATANA <model> support"
 labels: ["amp support"]
@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Haze only speaks to the KATANA MkII today. Adding another model needs data from that amp,
+        Haze speaks to the KATANA MkII and Gen 3 today. Adding another model needs data from that amp,
         and the developer does not own one. You can provide it in two minutes:
 
         1. Plug the amp in over USB, close BOSS Tone Studio.
@@ -23,7 +23,7 @@ body:
       label: Model
       options:
         - KATANA Mk1 (2016)
-        - KATANA Gen 3
+        - KATANA Gen 3 (something does not work)
         - KATANA MkII (something does not work)
         - Other
     validations:

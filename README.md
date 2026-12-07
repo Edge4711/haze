@@ -4,7 +4,7 @@
 
 # Haze
 
-**A tone editor, librarian and practice rig for the BOSS KATANA MkII on Linux and Windows, written in Rust and drawn on the CPU.**
+**A tone editor, librarian and practice rig for the BOSS KATANA MkII and Gen 3 on Linux, Windows and macOS, written in Rust and drawn on the CPU.**
 
 [![Release](https://img.shields.io/github/v/release/wiktor-jozwiak/haze?style=flat-square&color=e8703a&include_prereleases)](https://github.com/wiktor-jozwiak/haze/releases)
 [![Stars](https://img.shields.io/github/stars/wiktor-jozwiak/haze?style=flat-square&color=e2a03f)](https://github.com/wiktor-jozwiak/haze/stargazers)
@@ -26,7 +26,7 @@
 </table>
 
 **[Tour](#tour) · [What you get](#what-you-get) · [Why it is light](#why-it-is-light) ·
-[Download](#download) · [Real numbers wanted](#real-numbers-wanted) · [Community](#community) · [Develop](#develop)**
+[Supported amps](#supported-amps) · [Download](#download) · [Real numbers wanted](#real-numbers-wanted) · [Community](#community) · [Develop](#develop)**
 
 </div>
 
@@ -37,15 +37,32 @@ any audio interface.
 
 | | What it does | Needs |
 |---|---|---|
-| **Amp mode** | edits the KATANA MkII live: every block, the chain order, A/B, undo; reads and writes its channels | the amp on USB |
+| **Amp mode** | edits the KATANA (MkII or Gen 3) live: every block, the chain order, A/B, undo; reads and writes its channels | the amp on USB |
 | **PC mode** | plays the rig on the computer: amp models, effects, cab IR, tuner, drums, looper | an audio interface, or just a DI file |
 
 > [!NOTE]
 > Haze is one person's daily amp editor (Arch / CachyOS, a KATANA MkII, a cheap USB interface). It is
 > shared because it works, not because it is finished: expect rough edges, and expect to read some code.
 > The command line still speaks Polish; the window speaks English.
-> The Windows build is new: it is built and smoke-tested in CI on every push, but has far fewer
-> hours with a real amp than the Linux one. Reports welcome.
+> The Windows and macOS builds are tested and smoke-tested in CI, but have far fewer hours with a real
+> amp than the Linux one. Reports welcome.
+
+## Supported amps
+
+| Amp | Status |
+|---|---|
+| **KATANA MkII** | supported; the developer's own amp |
+| **KATANA Gen 3 (MK3)** | supported since 0.4.0; tried by a user on a KATANA-100 Gen 3, firmware 1.07 ([issue #1](https://github.com/wiktor-jozwiak/haze/issues/1)). The developer does not own one |
+| **KATANA Mk1** | not supported yet |
+
+On a Gen 3, Haze reads the model from the amp and shows its panel: the six amp types including PUSHED,
+a block per colour, and the Gen 3 chain positions. Knobs and channel changes follow in both directions.
+A MkII tone auditioned or written on a Gen 3 is converted with BOSS Tone Studio's own table and saved as
+a new tone; types the Gen 3 lacks are replaced. Loading a channel right after writing it is new in 0.4.0
+and not yet confirmed on hardware.
+
+Own a Mk1, or a Gen 3 that misbehaves? `haze sysex-dump` writes a read-only report (it sends no writes
+to the amp); open an issue with the *Support for another KATANA* template and attach it.
 
 ## Tour
 
@@ -71,10 +88,10 @@ any audio interface.
 ## What you get
 
 **Editor.** The signal chain as a pedalboard: click a block to open it, drag it to reorder, every knob of
-every block. A/B compare, undo and redo, the amp-type selector as on the real panel, 33 amp models.
+every block. A/B compare, undo and redo, the amp-type selector as on the real panel (33 amp models on the MkII).
 Edits go to the amp's temporary patch first, so nothing is stored until you say so.
 
-**Library and setlists.** Tones live as plain files under `~/.local/share/katana-studio`. Import from
+**Library and setlists.** Tones live as plain files in your library folder. Import from
 BOSS Tone Studio `.tsl` files, or point `haze import-windows` at a mounted Windows partition and it finds
 the Tone Studio folder on its own. Favourites, starter rigs, setlists with a fullscreen stage view that
 turns pages with arrow keys or PgUp / PgDn (what most foot controllers send).
@@ -123,8 +140,8 @@ How the numbers above were taken (Ryzen 7 5700X, 48 kHz, release build):
 | Buffer latency, 128 frames at 48 kHz | 5.3 ms | in + out buffer, shown in the top bar |
 | Allocations in the audio callback | 0 | `process_never_allocates` test |
 | Bare drum kit vs. a DI guitar before the mix fix | 18–24 dB quieter | `mixer_balance_drums_against_guitar` test |
-| Tests | 122 | `cargo test --release` |
-| Golden screenshots, compared pixel by pixel | 18 views | `haze snapshot-check` |
+| Tests | 165 | `cargo test --release` |
+| Golden screenshots, compared pixel by pixel | 22 views | `haze snapshot-check` |
 
 </details>
 
@@ -136,13 +153,14 @@ How the numbers above were taken (Ryzen 7 5700X, 48 kHz, release build):
 | **Linux x86_64** | [haze-linux-x86_64.tar.gz](https://github.com/wiktor-jozwiak/haze/releases/latest/download/haze-linux-x86_64.tar.gz) | unpack, run `./install.sh` |
 | **macOS 11+** (Apple Silicon and Intel) | [haze-macos-universal.zip](https://github.com/wiktor-jozwiak/haze/releases/latest/download/haze-macos-universal.zip) | unzip, drag `Haze.app` to Applications |
 
-**Windows:** install the [BOSS KATANA MkII driver](https://www.boss.info/global/support/by_product/katana_mkii/updates_drivers/)
-first (the one Tone Studio uses) and close Tone Studio while Haze runs: only one program can hold the
+**Windows:** install BOSS's USB driver for your amp first (the one Tone Studio uses;
+[MkII driver](https://www.boss.info/global/support/by_product/katana_mkii/updates_drivers/)) and close Tone Studio while Haze runs: only one program can hold the
 amp's MIDI port. The exe is portable and not code-signed, so SmartScreen asks once (*More info → Run anyway*).
 The library lives in `%APPDATA%\katana-studio`, and your Tone Studio library is found automatically.
 
 **Linux:** any glibc 2.35+ distro (Ubuntu 22.04, Debian 12, Fedora 36, Arch) with ALSA and fontconfig,
-Wayland or X11. `install.sh` puts `haze` in `~/.local/bin` with its icon and menu entry, no root:
+Wayland or X11. `install.sh` puts `haze` in `~/.local/bin` with its icon and menu entry, no root. The library lives in
+`~/.local/share/katana-studio`:
 
 ```sh
 tar xzf haze-linux-x86_64.tar.gz && haze-linux-x86_64/install.sh
@@ -231,16 +249,12 @@ The button needs a publishable key (client ID) from tone3000.com/settings, with
 in `tone3000.conf` in the library (the **TONE3000 key** link in the IR library window changes it); a
 secret key (`t3k_cs_…`) is refused. `HAZE_T3K_CLIENT_ID` at build time or run time takes precedence.
 
-**KATANA Mk1 and Gen 3.** Not supported yet: their parameter maps differ from the MkII's in ways
-nobody has captured, and the developer has neither. If you own one, `haze sysex-dump` writes a read-only report (it sends no writes to the amp);
-open an issue with the *Support for another KATANA* template and attach it.
-
 ## Real numbers wanted
 
 Everything on this page was measured on one machine with one amp. That is a sample of one. If you run
 Haze, the most useful thing you can send back is **your real numbers**, not impressions:
 
-- your amp (KATANA 50 / 100 / Head / Artist MkII) and firmware, and whether Amp mode connects
+- your amp (KATANA 50 / 100 / Head / Artist, MkII or Gen 3) and firmware, and whether Amp mode connects
 - your interface and the latency the top bar shows at 64 / 128 / 256 frames, and if you hear dropouts
 - memory and CPU on your machine: `grep Pss /proc/$(pidof haze)/smaps_rollup` and `pidstat -p $(pidof haze) 1 30`
 - a real `.tsl` export that imports wrong, with what Tone Studio shows for it
@@ -268,14 +282,14 @@ Useful variables: `KATANA_STUDIO_LIBRARY` (another library folder), `HAZE_PAGE` 
 
 | Path | What |
 |---|---|
-| `crates/katana-core` | the KATANA MkII parameter map, SysEx, the `.tsl` codec, the library |
+| `crates/katana-core` | the KATANA MkII and Gen 3 parameter maps, SysEx, the `.tsl` codec, the library |
 | `crates/katana-midi` | USB MIDI: connect, read and write the amp |
 | `crates/haze-dsp` | the PC engine: amp, cab, effects, tuner, drums, looper; realtime-safe |
 | `crates/katana-studio` | the `haze` app: Slint UI, pages, golden screenshot tests |
 | `crates/katana-art` | generated textures for the hardware look |
 | `vendor/cpal` | cpal 0.15.3 with a fix for ALSA capture after an overrun and WASAPI rate conversion |
-| `packaging/` | icon, desktop entry, `install.sh`, Windows `.ico` and readme |
-| `.github/workflows/build.yml` | tests, Linux + Windows builds; a `v*` tag publishes the release |
+| `packaging/` | icon, desktop entry, `install.sh`, Windows `.ico` and readme, macOS app bundle |
+| `.github/workflows/build.yml` | tests, Linux, Windows and macOS builds; a `v*` tag publishes the release |
 
 ## Credits
 
