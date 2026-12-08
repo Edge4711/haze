@@ -8,3 +8,5 @@ create table if not exists pings (
   amp     text,
   primary key (id, day)
 );
+-- accepted requests a day, for the cap in worker.js
+create table if not exists daily (day text primary key, n integer not null);
