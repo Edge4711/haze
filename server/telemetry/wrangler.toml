@@ -1,0 +1,11 @@
+name = "haze-ping"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "haze-ping"
+database_id = "266dc59f-bab9-4b79-97f9-ca7d6db7f5fd"

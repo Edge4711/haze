@@ -344,6 +344,8 @@ enum Pending {
 
 /// What the Undo button of a toast does.
 enum UndoOp {
+    /// not an undo: the "Get" button of the new-version toast
+    Update,
     Trash(katana_core::Trashed),
     Song { set: String, tone: String, pos: usize },
     /// Unsaved edits the amp dropped when it switched channel: reopen them and send them back.
@@ -741,6 +743,10 @@ impl App {
     fn run_undo(&mut self) {
         let Some(op) = self.undo_op.take() else { return };
         match op {
+            UndoOp::Update => {
+                self.clear_toast();
+                self.open_release_page();
+            }
             UndoOp::Trash(t) => {
                 let id = t.tone.id.clone();
                 if let Err(e) = self.lib.restore_tone(t) {
@@ -1962,6 +1968,25 @@ impl App {
         self.load_wav(path, true);
     }
 
+    fn open_release_page(&mut self) {
+        if !crate::t3k::open_browser(crate::update::PAGE) {
+            self.toast(crate::update::PAGE, true);
+        }
+    }
+
+    fn on_new_version(&mut self, v: String) {
+        let ui = self.ui();
+        ui.set_new_version(s(v.clone()));
+        self.toast_undo(format!("Haze {v} is out"), UndoOp::Update);
+        ui.set_toast_action(s("Get"));
+    }
+
+    fn set_telemetry(&mut self, on: bool) {
+        crate::telemetry::set(self.lib.root(), on);
+        self.ui().set_telemetry(on);
+        crate::telemetry::ping(self.lib.root(), None);
+    }
+
     /// TONE3000 button: the intro once, then the picker.
     fn t3k_pick(&mut self) {
         if self.engine.is_none() {
@@ -2834,6 +2859,7 @@ impl App {
                 eprintln!("katana: {port} · {} · {}", identity.hex(), model.label());
                 self.connected = true;
                 self.amp_model = Some(model);
+                crate::telemetry::ping(self.lib.root(), Some(format!("{:02x}{:02x}", identity.family[0], identity.family[1])));
                 let ui = self.ui();
                 ui.set_connected(true);
                 ui.set_conn_text(s("Online"));
@@ -3696,6 +3722,12 @@ fn bind(ui: &MainWindow) {
         a.save_practice_soon();
     }));
     ui.on_t3k_continue(|| with_app(|a| a.t3k_continue()));
+    ui.on_update_check_toggled(|on| with_app(|a| {
+        crate::update::set(a.lib.root(), on);
+        a.ui().set_update_check(on);
+    }));
+    ui.on_update_download(|| with_app(|a| a.open_release_page()));
+    ui.on_telemetry_picked(|on| with_app(|a| a.set_telemetry(on)));
     ui.on_t3k_key_request(|| with_app(|a| a.t3k_key_request()));
     ui.on_t3k_key_saved(|k| with_app(|a| a.t3k_key_saved(&k)));
     ui.on_ir_library(|| with_app(|a| a.ir_library()));
@@ -4109,6 +4141,39 @@ fn audition(a: &mut App) {
 impl Drop for App {
     fn drop(&mut self) {
         self.dev.send(Cmd::Shutdown);
+    }
+}
+
+/// Usage ping: ask once, ping if the answer was yes. Does nothing in a build with no endpoint.
+pub fn start_telemetry() {
+    if crate::telemetry::url().is_none() {
+        return;
+    }
+    with_app(|a| {
+        let ui = a.ui();
+        ui.set_has_telemetry(true);
+        match crate::telemetry::answer(a.lib.root()) {
+            None => ui.set_show_telemetry(true),
+            Some(on) => {
+                ui.set_telemetry(on);
+                crate::telemetry::ping(a.lib.root(), None);
+            }
+        }
+    });
+}
+
+/// Window only: ask GitHub (once a day) whether there is a newer release.
+pub fn start_update_check() {
+    let mut root = None;
+    with_app(|a| {
+        a.ui().set_update_check(crate::update::enabled(a.lib.root()));
+        root = Some(a.lib.root().to_path_buf());
+    });
+    // outside `with_app`: a cached answer calls back at once
+    if let Some(root) = root {
+        crate::update::check(&root, |v| {
+            let _ = slint::invoke_from_event_loop(move || with_app(|a| a.on_new_version(v)));
+        });
     }
 }
 

@@ -28,7 +28,7 @@ import { NeckDot, NeckNote } from "neck.slint";
 import { NeckPage } from "page-neck.slint";
 import { PcFxPage, PcCard, PcCtl } from "page-pcfx.slint";
 import { Picker } from "picker.slint";
-import { SlotPicker, ConfirmWrite, UnsavedDialog, ImportDialog, AddToSetlist, TagsDialog, KeysDialog, T3kSplash, T3kKeyDialog } from "dialogs.slint";
+import { SlotPicker, ConfirmWrite, UnsavedDialog, ImportDialog, AddToSetlist, TagsDialog, KeysDialog, T3kSplash, T3kKeyDialog, TelemetryDialog } from "dialogs.slint";
 import { LiveView } from "live.slint";
 import { OptionsOverlay, SettingsMenu, Toast } from "overlays.slint";
 import { IrLibrary, IrRow } from "ir-library.slint";
@@ -307,6 +307,16 @@ export component MainWindow inherits Window {
     callback ir-step(int);
     callback t3k-pick();
     callback t3k-continue();
+    // opt-in usage ping; hidden in a build with no endpoint
+    in property <bool> has-telemetry;
+    in property <bool> telemetry;
+    in-out property <bool> show-telemetry;
+    callback telemetry-picked(bool);
+    // update check; `new-version` is empty unless a newer release exists
+    in property <bool> update-check;
+    in property <string> new-version;
+    callback update-check-toggled(bool);
+    callback update-download();
     in-out property <bool> show-t3k;
     // TONE3000 publishable key, typed once (stored in <library>/tone3000.conf)
     in-out property <bool> show-t3k-key;
@@ -930,10 +940,17 @@ export component MainWindow inherits Window {
         x: root.width - 372px;
         y: T.bar-h + 4px;
         width: 360px;
-        height: 520px;
+        height: 570px + (has-telemetry ? 34px : 0px) + (new-version != "" ? 34px : 0px);
         close-policy: close-on-click-outside;
         SettingsMenu {
             ui-scale: ui-scale;
+            has-telemetry: has-telemetry;
+            telemetry: telemetry;
+            update-check: update-check;
+            new-version: new-version;
+            update-check-toggled(v) => { update-check-toggled(v); }
+            update-download => { settings.close(); update-download(); }
+            telemetry-picked(v) => { telemetry-picked(v); }
             audio-input: audio-input;
             audio-device: audio-device;
             audio-buffer: audio-buffer;
@@ -1042,6 +1059,15 @@ export component MainWindow inherits Window {
         confirmed => {
             show-t3k = false;
             t3k-continue();
+        }
+    }
+
+    // closing it without an answer asks again next start
+    if show-telemetry: TelemetryDialog {
+        dismissed => { show-telemetry = false; }
+        answered(v) => {
+            show-telemetry = false;
+            telemetry-picked(v);
         }
     }
 

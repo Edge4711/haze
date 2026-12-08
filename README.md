@@ -61,8 +61,21 @@ A MkII tone auditioned or written on a Gen 3 is converted with BOSS Tone Studio'
 a new tone; types the Gen 3 lacks are replaced. Loading a channel right after writing it is new in 0.4.0
 and not yet confirmed on hardware.
 
-Own a Mk1, or a Gen 3 that misbehaves? `haze sysex-dump` writes a read-only report (it sends no writes
+Own a Mk1, an Air EX, or a Gen 3 that misbehaves? `haze sysex-dump` writes a read-only report (it sends no writes
 to the amp); open an issue with the *Support for another KATANA* template and attach it.
+
+## Update check
+
+Once a day, when the window starts, Haze asks GitHub for the latest release and tells you if there is
+a newer one. It downloads nothing by itself. Switch it off in Settings.
+
+## Usage ping
+
+Off unless you say yes: Haze asks once, and the switch stays in Settings. It then sends, at most once a
+day (once more when it sees another amp model): a random install id, the Haze version, OS, CPU
+architecture and the amp's identity family. No tone names, file paths or port names; the server
+([`server/telemetry`](server/telemetry)) does not store your IP. A build without
+`HAZE_TELEMETRY_URL` has none of this.
 
 ## Tour
 

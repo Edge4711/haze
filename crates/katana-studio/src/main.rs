@@ -34,6 +34,8 @@ mod practice;
 mod history;
 mod irlib;
 mod t3k;
+mod telemetry;
+mod update;
 mod neck;
 mod templates;
 #[cfg(test)]
@@ -463,6 +465,9 @@ fn run_gui(lib: Library) {
         eprintln!("app_id: {e}");
     }
     app::App::install(&ui, lib);
+    // the window only, never `--png` or a CLI command
+    app::start_telemetry();
+    app::start_update_check();
     let _drive = std::env::var_os("HAZE_DRIVE").map(|_| bench::drive_live(&ui));
     ui.run().expect("event loop");
     app::shutdown();

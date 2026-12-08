@@ -14,6 +14,8 @@ env:
   CARGO_TERM_COLOR: always
   # TONE3000 publishable key (public by design, a repository variable, not a secret); empty = button off
   HAZE_T3K_CLIENT_ID: ${{ vars.HAZE_T3K_CLIENT_ID }}
+  # endpoint of the opt-in usage ping (server/telemetry); empty = no question, no setting, no traffic
+  HAZE_TELEMETRY_URL: ${{ vars.HAZE_TELEMETRY_URL }}
 
 jobs:
   linux:

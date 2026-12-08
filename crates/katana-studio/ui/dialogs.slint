@@ -389,6 +389,42 @@ export component T3kSplash inherits Modal {
     }
 }
 
+/// The one question about the usage ping. Neither button is preselected as primary.
+export component TelemetryDialog inherits Modal {
+    callback answered(bool);
+    card-w: 520px;
+    card-h: 262px;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        Text {
+            text: "Count this install?";
+            font-family: T.display;
+            font-size: 24px;
+            font-weight: 700;
+            color: T.silk;
+        }
+        Text {
+            text: "At most twice a day Haze would send: a random install id, the Haze version, your system and CPU type, and the amp model. No tone names, no file paths. You can change this in Settings.";
+            wrap: word-wrap;
+            color: T.text-2;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Btn {
+                text: "No";
+                clicked => { root.answered(false); }
+            }
+            Btn {
+                text: "Yes, send it";
+                clicked => { root.answered(true); }
+            }
+        }
+    }
+}
+
 /// TONE3000 publishable key, asked for once (the first press of a TONE3000 button).
 export component T3kKeyDialog inherits Modal {
     in property <string> key;

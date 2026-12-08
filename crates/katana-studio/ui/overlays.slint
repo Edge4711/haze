@@ -88,6 +88,13 @@ export component SettingsMenu inherits Menu {
     in property <int> audio-rate;
     in property <bool> limiter;
     in property <string> audio-host;
+    in property <bool> has-telemetry;
+    in property <bool> telemetry;
+    callback telemetry-picked(bool);
+    in property <bool> update-check;
+    in property <string> new-version;
+    callback update-check-toggled(bool);
+    callback update-download;
     callback skin-picked(int);
     callback effect-names-picked(bool);
     callback hints-toggled(bool);
@@ -134,6 +141,33 @@ export component SettingsMenu inherits Menu {
                     text: z + "%";
                     active: z == ui-scale;
                     clicked => { ui-scale-picked(z); }
+                }
+            }
+            SettingsRow {
+                label: "Updates";
+                VerticalLayout {
+                    alignment: center;
+                    Toggle {
+                        on: update-check;
+                        toggled(v) => { update-check-toggled(v); }
+                    }
+                }
+            }
+            if new-version != "": SettingsRow {
+                label: "New version";
+                Pick {
+                    text: "Download " + new-version;
+                    clicked => { update-download(); }
+                }
+            }
+            if has-telemetry: SettingsRow {
+                label: "Usage ping";
+                VerticalLayout {
+                    alignment: center;
+                    Toggle {
+                        on: telemetry;
+                        toggled(v) => { telemetry-picked(v); }
+                    }
                 }
             }
             Rectangle { height: 8px; }
