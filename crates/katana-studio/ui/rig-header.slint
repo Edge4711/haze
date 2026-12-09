@@ -36,6 +36,7 @@ export component RigHeader inherits HorizontalLayout {
     callback redo();
     callback open-picker;
     callback open-slot-picker;
+    callback open-discord;
     callback open-tags;
     /// give the global shortcuts the keyboard back (after a text field)
     callback focus-keys;
@@ -268,7 +269,7 @@ export component RigHeader inherits HorizontalLayout {
         x: parent.width - 236px;
         y: 54px;
         width: 236px;
-        height: 6 * 36px + 12px;
+        height: 7 * 36px + 12px;
         Menu {
             VerticalLayout {
                 padding: 6px;
@@ -316,6 +317,13 @@ export component RigHeader inherits HorizontalLayout {
                     text: "Delete (move to trash)";
                     danger: true;
                     clicked => { delete-tone(); more-menu.close(); }
+                }
+                Btn {
+                    ghost: true;
+                    menu: true;
+                    height: 36px;
+                    text: "Join Discord…";
+                    clicked => { open-discord(); more-menu.close(); }
                 }
             }
         }

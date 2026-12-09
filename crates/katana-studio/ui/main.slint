@@ -271,6 +271,7 @@ export component MainWindow inherits Window {
     callback export-list();
     callback write-slot(int);
     callback write-setlist();
+    callback open-discord();
     callback connect();
     callback select-slot(int);
     callback pull-slot(int);
@@ -540,6 +541,7 @@ export component MainWindow inherits Window {
                         redo() => { redo(); }
                         open-picker => { show-picker = true; }
                         open-slot-picker => { show-slot-picker = true; }
+                        open-discord => { root.open-discord(); }
                         open-tags => { show-tags = true; }
                         focus-keys => { focus-keys(); }
                     }
