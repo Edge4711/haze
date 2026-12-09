@@ -255,6 +255,12 @@ impl Actor {
                 Ok(())
             }
             Cmd::SelectSlot(s) => {
+                if self.model() == Model::Mk2 {
+                    // BTS switches a MkII channel by writing the current patch number; PATCH_SELECT
+                    // only picks the target of a PATCH_WRITE. The amp echoes the number, then sends
+                    // the new patch: `on_unsolicited` reports the switch and reads the edit buffer.
+                    return self.dt1(self.model().current_patch_number(), &[0, s]);
+                }
                 self.dt1(sysex::PATCH_SELECT, &[0, s])?;
                 (self.emit)(Event::CurrentSlot(s));
                 self.queue_read_temp();
@@ -443,6 +449,8 @@ impl Actor {
         let temp = model.temp_patch();
         if d.addr == model.current_patch_number() && d.data.len() >= 2 {
             (self.emit)(Event::CurrentSlot(model.decode_patch_number(&d.data).unwrap_or(0)));
+            // the amp follows a channel change with the new patch: a load, not knob turns
+            self.quiet.start(AUDITION_SETTLE);
             // the Gen 3 reports a channel change twice; one read of the edit buffer is enough
             self.queue_read_temp();
         } else if d.addr >= temp && d.addr < temp + model.temp_span() && !self.quiet.active() {
