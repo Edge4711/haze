@@ -13,6 +13,7 @@ export component SetlistsPage inherits HorizontalLayout {
     in property <[ToneRow]> tones;
     in property <int> selected-index;
     in property <bool> has-selection;
+    in property <bool> connected;
     callback nav-clicked(string);
     callback set-new();
     callback set-rename(string);
@@ -20,6 +21,7 @@ export component SetlistsPage inherits HorizontalLayout {
     callback live();
     callback browse();
     callback export-list();
+    callback write-setlist();
     callback tone-clicked(int);
     callback tone-opened(int);
     callback song-move(int, int);
@@ -182,6 +184,15 @@ export component SetlistsPage inherits HorizontalLayout {
                         icon: Icons.export;
                         enabled: tones.length > 0;
                         clicked => { export-list(); }
+                    }
+                }
+                if root.connected: VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        text: "Load to amp";
+                        icon: Icons.push;
+                        enabled: tones.length > 0;
+                        clicked => { write-setlist(); }
                     }
                 }
             }

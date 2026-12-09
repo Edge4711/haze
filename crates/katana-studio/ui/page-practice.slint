@@ -571,46 +571,64 @@ export component PracticePage inherits VerticalLayout {
             }
             VerticalLayout { padding-top: 20px; padding-bottom: 20px; VRule { } }
 
-            // -------- looper: lamp + the one main button, its time and progress
+            // -------- looper: lamp + the one main button, stop/clear, its time and progress
             VerticalLayout {
                 alignment: center;
                 spacing: 7px;
-                Rectangle {
-                    width: 236px;
-                    height: 40px;
-                    border-radius: T.r;
-                    property <bool> hot: root.loop-state == 1 || root.loop-state == 3 || root.loop-wait > 0;
-                    background: hot ? root.loop-c.with-alpha(0.22) : lta.pressed ? T.well : lta.has-hover && root.engine ? T.hover : T.panel-hi;
-                    border-width: 1px;
-                    border-color: hot ? root.loop-c : T.fill-hover;
-                    opacity: root.engine ? 1 : 0.45;
-                    HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        spacing: 10px;
-                        VerticalLayout { alignment: center; Lamp { size: 11px; c: root.loop-c; lit: (root.loop-state != 0 && root.loop-state != 4) || root.loop-wait > 0; } }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: root.loop-label;
-                            color: T.text;
-                            font-family: T.display;
-                            font-size: 13px;
-                            font-weight: 700;
-                            letter-spacing: 1px;
-                            vertical-alignment: center;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        width: 200px;
+                        height: 40px;
+                        border-radius: T.r;
+                        property <bool> hot: root.loop-state == 1 || root.loop-state == 3 || root.loop-wait > 0;
+                        background: hot ? root.loop-c.with-alpha(0.22) : lta.pressed ? T.well : lta.has-hover && root.engine ? T.hover : T.panel-hi;
+                        border-width: 1px;
+                        border-color: hot ? root.loop-c : T.fill-hover;
+                        opacity: root.engine ? 1 : 0.45;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; Lamp { size: 11px; c: root.loop-c; lit: (root.loop-state != 0 && root.loop-state != 4) || root.loop-wait > 0; } }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.loop-label;
+                                color: T.text;
+                                font-family: T.display;
+                                font-size: 13px;
+                                font-weight: 700;
+                                letter-spacing: 1px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.loop-state == 0 ? "" : root.loop-time;
+                                color: T.text-2;
+                                font-family: T.mono;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
                         }
-                        Text {
-                            text: root.loop-state == 0 ? "" : root.loop-time;
-                            color: T.text-2;
-                            font-family: T.mono;
-                            font-size: 11px;
-                            vertical-alignment: center;
+                        lta := TouchArea {
+                            enabled: root.engine;
+                            mouse-cursor: pointer;
+                            clicked => { root.loop-action(0); }
                         }
                     }
-                    lta := TouchArea {
-                        enabled: root.engine;
-                        mouse-cursor: pointer;
-                        clicked => { root.loop-action(0); }
+                    Btn {
+                        text: "■";
+                        width: 36px;
+                        height: 40px;
+                        enabled: root.engine && (root.loop-state != 0 || root.loop-wait > 0);
+                        clicked => { root.loop-action(1); }
+                    }
+                    Btn {
+                        text: "✕";
+                        width: 36px;
+                        height: 40px;
+                        tint: T.led-red;
+                        enabled: root.engine && (root.loop-state != 0 || root.loop-wait > 0);
+                        clicked => { root.loop-action(4); }
                     }
                 }
                 Rectangle {

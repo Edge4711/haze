@@ -3151,10 +3151,11 @@ fn audio_debug(m: &haze_dsp::Meters, d: &haze_dsp::Params, ip: f32, op: f32) {
             f32::from_bits(m.load.load(Relaxed)),
             m.rt.load(Relaxed)
         );
-        if o > 1.0 {
+        // over full scale, or loud with nothing coming in: the chain is making its own noise
+        if o > 1.0 || (i < 0.001 && o > 0.03) {
             use haze_dsp::P::*;
             let ps = [
-                ("lim", Limiter), ("outdb", OutGainDb), ("gate", GateOn), ("gth", GateThreshDb), ("voi", AmpVoicing),
+                ("lim", Limiter), ("auto", InputAuto), ("indb", InputGainDb), ("hum", HumHz), ("nam", NamOn), ("outdb", OutGainDb), ("gate", GateOn), ("gth", GateThreshDb), ("voi", AmpVoicing),
                 ("gain", AmpGain), ("bass", AmpBass), ("mid", AmpMid), ("treb", AmpTreble), ("pres", AmpPresence),
                 ("res", AmpResonance), ("mast", AmpMaster), ("sag", AmpSag), ("cab", CabOn), ("ir", CabIr),
                 ("drv", DriveOn), ("dm", DriveModel), ("da", DriveAmt), ("dt", DriveTone), ("dl", DriveLevel),
@@ -3833,8 +3834,15 @@ fn bind(ui: &MainWindow) {
         a.ui().set_page(page);
         a.refresh_list();
     }));
-    // ◀ ▶ in the preset header: step through the presets of the current collection
+    // ◀ ▶ in the preset header: step through amp channels in AMP mode, or collection presets otherwise
     ui.on_tone_step(|d| with_app(|a| {
+        if a.ui().get_hw_mode() && a.amp_model.is_some() {
+            let n = 9i32;
+            let cur = a.cur_slot as i32;
+            let next = (cur + d).rem_euclid(n) as u8;
+            a.dev.send(Cmd::SelectSlot(next));
+            return;
+        }
         if a.visible.is_empty() {
             return;
         }
@@ -4064,6 +4072,38 @@ fn bind(ui: &MainWindow) {
         // read the slot first so its current content lands in the library, then write
         a.pending_write = Some((slot as u8, a.edit.clone(), name));
         a.dev.send(Cmd::ReadSlot(slot as u8));
+    }));
+    ui.on_write_setlist(|| with_app(|a| {
+        let Some(amp) = a.amp_model else {
+            a.toast("Connect an amp first", true);
+            return;
+        };
+        let ids: Vec<String> = a.visible.iter().take(8).cloned().collect();
+        if ids.is_empty() {
+            return;
+        }
+        // Back up current amp channels before overwriting
+        a.dev.send(Cmd::ReadAllSlots);
+        let mut written = 0usize;
+        for (i, id) in ids.iter().enumerate() {
+            let Some(tone) = a.lib.tones.iter().find(|t| &t.id == id) else { continue };
+            let patch = if tone.patch.model() == amp {
+                tone.patch.clone()
+            } else if amp == katana_core::model::Model::Gen3 && tone.patch.model() == katana_core::model::Model::Mk2 {
+                katana_core::convert::mk2_to_gen3(&tone.patch).0
+            } else {
+                continue;
+            };
+            let slot = (i + 1) as u8;
+            a.dev.send(Cmd::WriteSlot { slot, patch: Box::new(patch) });
+            written += 1;
+        }
+        a.dev.send(Cmd::ReadAllSlots);
+        if written > 0 {
+            a.toast(&format!("Loaded {written} preset{} to amp channels A1–B4", if written == 1 { "" } else { "s" }), false);
+        } else {
+            a.toast("No compatible presets to load to this amp", true);
+        }
     }));
     ui.on_connect(|| with_app(|a| {
         a.ui().set_conn_text(s("Connecting…"));

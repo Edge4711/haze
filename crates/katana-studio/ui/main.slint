@@ -270,6 +270,7 @@ export component MainWindow inherits Window {
     callback export-tone();
     callback export-list();
     callback write-slot(int);
+    callback write-setlist();
     callback connect();
     callback select-slot(int);
     callback pull-slot(int);
@@ -677,6 +678,7 @@ export component MainWindow inherits Window {
                 tones: tones;
                 selected-index: selected-index;
                 has-selection: has-selection;
+                connected: connected;
                 nav-clicked(id) => { root.nav-clicked(id); }
                 set-new => { root.set-new(); }
                 set-rename(n) => { root.set-rename(n); }
@@ -684,6 +686,7 @@ export component MainWindow inherits Window {
                 live => { live-open = true; }
                 browse => { page-picked(1); }
                 export-list => { root.export-list(); }
+                write-setlist => { root.write-setlist(); }
                 tone-clicked(i) => { root.tone-clicked(i); }
                 tone-opened(i) => {
                     root.tone-clicked(i);
