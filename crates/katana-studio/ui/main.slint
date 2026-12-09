@@ -272,6 +272,7 @@ export component MainWindow inherits Window {
     callback write-slot(int);
     callback write-setlist();
     callback open-discord();
+    callback open-github();
     callback connect();
     callback select-slot(int);
     callback pull-slot(int);
@@ -316,6 +317,7 @@ export component MainWindow inherits Window {
     callback telemetry-picked(bool);
     // update check; `new-version` is empty unless a newer release exists
     in property <bool> update-check;
+    in property <string> app-version: "0.4.1";
     in property <string> new-version;
     callback update-check-toggled(bool);
     callback update-download();
@@ -842,6 +844,63 @@ export component MainWindow inherits Window {
                 tuner-active: tuner-active;
                 toggled(o) => { page-picked(o ? 6 : 0); }
                 engine-request => { mode-picked(false); }
+            }
+            // ---------- subtle footer: version, update, Discord, GitHub star
+            HorizontalLayout {
+                height: 20px;
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Haze v" + app-version;
+                        color: T.text-3;
+                        font-family: T.mono;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                    if new-version != "": TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { update-download(); }
+                        Text {
+                            text: "· " + new-version + " available";
+                            color: T.accent;
+                            font-family: T.mono;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { open-discord(); }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        VerticalLayout { alignment: center; Icon { d: Icons.discord; size: 12px; tint: T.text-3; } }
+                        Text {
+                            text: "Discord";
+                            color: T.text-3;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { open-github(); }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        VerticalLayout { alignment: center; Icon { d: Icons.github; size: 12px; tint: T.text-3; } }
+                        Text {
+                            text: "Star on GitHub ★";
+                            color: T.text-3;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
             }
             }
         }

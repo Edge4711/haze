@@ -4108,6 +4108,9 @@ fn bind(ui: &MainWindow) {
     ui.on_open_discord(|| {
         let _ = crate::t3k::open_browser("https://discord.gg/xSnKEjVyCu");
     });
+    ui.on_open_github(|| {
+        let _ = crate::t3k::open_browser("https://github.com/wiktor-jozwiak/haze");
+    });
     ui.on_connect(|| with_app(|a| {
         a.ui().set_conn_text(s("Connecting…"));
         a.dev.send(Cmd::Connect);
