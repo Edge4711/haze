@@ -103,6 +103,9 @@ export component ConfirmWrite inherits Modal {
 /// Import from BOSS Tone Studio or a .tsl path.
 export component ImportDialog inherits Modal {
     in property <string> hint;
+    in property <string> title: "Import presets";
+    /// offer the BOSS Tone Studio shortcut (presets only)
+    in property <bool> windows: true;
     callback import-windows();
     callback import-path(string);
     card-w: 620px;
@@ -111,7 +114,7 @@ export component ImportDialog inherits Modal {
         padding: 24px;
         spacing: 12px;
         Text {
-            text: "Import presets";
+            text: root.title;
             font-family: T.display;
             font-size: 24px;
             font-weight: 700;
@@ -122,12 +125,12 @@ export component ImportDialog inherits Modal {
             wrap: word-wrap;
             color: T.text-2;
         }
-        Btn {
+        if root.windows: Btn {
             primary: true;
             text: "Import from BOSS Tone Studio (Windows)";
             clicked => { root.import-windows(); }
         }
-        Label { text: "or a .tsl file / folder"; }
+        if root.windows: Label { text: "or a .tsl file / folder"; }
         HorizontalLayout {
             spacing: 8px;
             Rectangle {
@@ -309,7 +312,7 @@ export component KeysDialog inherits Modal {
                     [{ k: ["Ctrl", "K"], d: "Find a preset" }, { k: ["Ctrl", "Z"], d: "Undo" }, { k: ["Ctrl", "Y"], d: "Redo (Ctrl+Shift+Z too)" },
                      { k: ["Ctrl", "1·2·3"], d: "Play / Library / Practice" }, { k: ["Ctrl", "S"], d: "Save the preset" }, { k: ["Ctrl", "L"], d: "Live view" }, { k: ["Ctrl", "I"], d: "IR library" },
                      { k: ["Space"], d: "Play / stop the DI loop (PC engine)" }, { k: ["F1"], d: "This card" },
-                     { k: ["Dbl-click"], d: "Editor knob: back to the factory default" }],
+                     { k: ["Dbl-click"], d: "Editor knob: type an exact value" }, { k: ["Backspace"], d: "Focused knob: back to the factory default" }],
                     [{ k: ["Click"], d: "Pedal: open it in the editor" }, { k: ["Footswitch"], d: "Bypass / switch on" },
                      { k: ["Drag", "↕"], d: "Knob on a pedal: turn it" }, { k: ["Scroll"], d: "Knob on a pedal: fine steps" },
                      { k: ["Drag", "↔"], d: "Pedal: move it in the chain" }, { k: ["← →"], d: "Live view: previous / next" },

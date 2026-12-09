@@ -6,6 +6,7 @@
 // shows. Only the shown tab exists (`if`), and nothing here animates on its own.
 import { T } from "theme.slint";
 import { Btn } from "widgets.slint";
+import { Pick } from "parts.slint";
 import { Lamp, Silk } from "gear.slint";
 
 /// One mixer channel. `pos` is the fader 0..1 (gain (pos/0.71)², so 0.71 is 0 dB).
@@ -368,6 +369,12 @@ export component PracticePage inherits VerticalLayout {
     in property <bool> engine;
     // looper: 0 empty, 1 rec, 2 play, 3 dub, 4 stopped
     in property <int> loop-state;
+    /// states of looper tracks 1..3 and the track the buttons act on (0..2)
+    in property <[int]> loop-tracks;
+    in property <int> loop-track;
+    callback loop-track-picked(int);
+    /// state of the selected track (the master loop: `loop-state`)
+    property <int> tstate: root.loop-track == 0 ? root.loop-state : root.loop-tracks[root.loop-track];
     in property <float> loop-progress;
     in property <string> loop-time;
     /// looper request on hold: 0 none, 1 waiting for the bar line, 2 counting in
@@ -443,11 +450,11 @@ export component PracticePage inherits VerticalLayout {
     property <bool> user: drum-pattern >= 15;
     property <int> beats: max(1, floor(bar-len / max(1, beat-steps)));
     property <int> beat-now: floor(drum-step / max(1, beat-steps));
-    property <color> loop-c: loop-state == 1 || loop-wait > 0 ? T.led-red : loop-state == 3 ? T.led-yellow : loop-state == 2 ? T.led-green : T.text-3;
+    property <color> loop-c: tstate == 1 || loop-wait > 0 ? T.led-red : tstate == 3 ? T.led-yellow : tstate == 2 ? T.led-green : T.text-3;
     property <string> groove: user ? "User " + (user-slot + 1)
         : drum-pattern < 8 ? groove-names[drum-pattern] : groove-names-b[drum-pattern - 8];
     property <string> loop-label: loop-wait == 2 ? "COUNT-IN…" : loop-wait == 1 ? "WAITING FOR BAR…"
-        : loop-state == 0 ? "●  RECORD" : loop-state == 1 || loop-state == 3 ? "▶  PLAY" : "●  OVERDUB";
+        : tstate == 0 ? "●  RECORD" : tstate == 1 || tstate == 3 ? "▶  PLAY" : "●  OVERDUB";
 
     padding-top: 6px;
     spacing: 12px;
@@ -581,7 +588,7 @@ export component PracticePage inherits VerticalLayout {
                         width: 200px;
                         height: 40px;
                         border-radius: T.r;
-                        property <bool> hot: root.loop-state == 1 || root.loop-state == 3 || root.loop-wait > 0;
+                        property <bool> hot: root.tstate == 1 || root.tstate == 3 || root.loop-wait > 0;
                         background: hot ? root.loop-c.with-alpha(0.22) : lta.pressed ? T.well : lta.has-hover && root.engine ? T.hover : T.panel-hi;
                         border-width: 1px;
                         border-color: hot ? root.loop-c : T.fill-hover;
@@ -590,7 +597,7 @@ export component PracticePage inherits VerticalLayout {
                             padding-left: 14px;
                             padding-right: 14px;
                             spacing: 10px;
-                            VerticalLayout { alignment: center; Lamp { size: 11px; c: root.loop-c; lit: (root.loop-state != 0 && root.loop-state != 4) || root.loop-wait > 0; } }
+                            VerticalLayout { alignment: center; Lamp { size: 11px; c: root.loop-c; lit: (root.tstate != 0 && root.tstate != 4) || root.loop-wait > 0; } }
                             Text {
                                 horizontal-stretch: 1;
                                 text: root.loop-label;
@@ -602,7 +609,7 @@ export component PracticePage inherits VerticalLayout {
                                 vertical-alignment: center;
                             }
                             Text {
-                                text: root.loop-state == 0 ? "" : root.loop-time;
+                                text: root.tstate == 0 ? "" : root.loop-time;
                                 color: T.text-2;
                                 font-family: T.mono;
                                 font-size: 11px;
@@ -619,7 +626,7 @@ export component PracticePage inherits VerticalLayout {
                         text: "■";
                         width: 36px;
                         height: 40px;
-                        enabled: root.engine && (root.loop-state != 0 || root.loop-wait > 0);
+                        enabled: root.engine && (root.tstate != 0 || root.loop-wait > 0);
                         clicked => { root.loop-action(1); }
                     }
                     Btn {
@@ -627,7 +634,7 @@ export component PracticePage inherits VerticalLayout {
                         width: 36px;
                         height: 40px;
                         tint: T.led-red;
-                        enabled: root.engine && (root.loop-state != 0 || root.loop-wait > 0);
+                        enabled: root.engine && (root.tstate != 0 || root.loop-wait > 0);
                         clicked => { root.loop-action(4); }
                     }
                 }
@@ -639,7 +646,7 @@ export component PracticePage inherits VerticalLayout {
                         x: 0;
                         width: parent.width * clamp(root.loop-progress, 0, 1);
                         border-radius: T.r-xs;
-                        background: root.loop-state == 1 ? T.led-red : root.loop-state == 3 ? T.led-yellow : T.accent;
+                        background: root.tstate == 1 ? T.led-red : root.tstate == 3 ? T.led-yellow : T.accent;
                     }
                 }
             }
@@ -872,11 +879,24 @@ export component PracticePage inherits VerticalLayout {
                 width: min(720px, parent.width - 56px);
                 spacing: 18px;
                 alignment: start;
+                // tracks: 1 is the loop, 2 and 3 overdub on top of it with the same length
+                HorizontalLayout {
+                    spacing: 6px;
+                    height: 30px;
+                    for k in 3: Pick {
+                        text: "TRACK " + (k + 1);
+                        led: [T.led-green, T.led-yellow, T.accent][k];
+                        led-on: root.loop-tracks[k] != 0 && root.loop-tracks[k] != 4;
+                        active: root.loop-track == k;
+                        enabled: root.engine && (k == 0 || root.loop-state >= 2);
+                        clicked => { root.loop-track-picked(k); }
+                    }
+                }
                 // one-button looper: REC → PLAY → DUB → PLAY …
                 Rectangle {
                     height: 72px;
                     border-radius: T.r-card;
-                    property <bool> hot: root.loop-state == 1 || root.loop-state == 3 || root.loop-wait > 0;
+                    property <bool> hot: root.tstate == 1 || root.tstate == 3 || root.loop-wait > 0;
                     background: hot ? root.loop-c.with-alpha(0.22) : bta.pressed ? T.well : bta.has-hover && root.engine ? T.hover : T.panel-hi;
                     border-width: 1px;
                     border-color: hot ? root.loop-c : T.fill-hover;
@@ -884,7 +904,7 @@ export component PracticePage inherits VerticalLayout {
                     HorizontalLayout {
                         alignment: center;
                         spacing: 14px;
-                        VerticalLayout { alignment: center; Lamp { size: 14px; c: root.loop-c; lit: (root.loop-state != 0 && root.loop-state != 4) || root.loop-wait > 0; } }
+                        VerticalLayout { alignment: center; Lamp { size: 14px; c: root.loop-c; lit: (root.tstate != 0 && root.tstate != 4) || root.loop-wait > 0; } }
                         Text {
                             text: root.loop-label;
                             color: T.text;
@@ -911,10 +931,33 @@ export component PracticePage inherits VerticalLayout {
                         text: "▶ PLAY"; height: 36px; horizontal-stretch: 1; enabled: root.engine && root.loop-state == 4; clicked => { root.loop-action(2); } }
                     Btn {
                         compact: true;
-                        text: "↶ UNDO"; height: 36px; horizontal-stretch: 1; enabled: root.engine && root.loop-state >= 2; clicked => { root.loop-action(3); } }
+                        text: "↶ UNDO"; height: 36px; horizontal-stretch: 1; enabled: root.engine && root.tstate >= 2; clicked => { root.loop-action(3); } }
                     Btn {
                         compact: true;
-                        text: "✕ CLEAR"; height: 36px; horizontal-stretch: 1; tint: T.led-red; enabled: root.engine && (root.loop-state != 0 || root.loop-wait > 0); clicked => { root.loop-action(4); } }
+                        text: "✕ CLEAR"; height: 36px; horizontal-stretch: 1; tint: T.led-red; enabled: root.engine && (root.tstate != 0 || root.loop-wait > 0); clicked => { root.loop-action(4); } }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Btn {
+                        compact: true;
+                        text: "EXPORT .WAV"; height: 32px; horizontal-stretch: 1; enabled: root.engine && root.loop-state >= 2; clicked => { root.loop-action(5); } }
+                    Btn {
+                        compact: true;
+                        text: "IMPORT .WAV"; height: 32px; horizontal-stretch: 1; enabled: root.engine; clicked => { root.loop-action(6); } }
+                    // the click track: groove 0 of the drum machine (tempo and time signature live on the Drums tab)
+                    Btn {
+                        compact: true;
+                        text: root.drum-on && root.drum-pattern == 0 ? "■ METRONOME" : "♩ METRONOME"; height: 32px; horizontal-stretch: 1;
+                        primary: root.drum-on && root.drum-pattern == 0;
+                        enabled: root.engine;
+                        clicked => {
+                            if root.drum-on && root.drum-pattern == 0 {
+                                root.drum-toggled(false);
+                            } else {
+                                root.drum-pattern-picked(0);
+                                root.drum-toggled(true);
+                            }
+                        } }
                 }
                 VerticalLayout {
                     spacing: 8px;
@@ -926,17 +969,17 @@ export component PracticePage inherits VerticalLayout {
                             x: 0;
                             width: parent.width * clamp(root.loop-progress, 0, 1);
                             border-radius: T.r-sm;
-                            background: root.loop-state == 1 ? T.led-red : root.loop-state == 3 ? T.led-yellow : T.accent;
+                            background: root.tstate == 1 ? T.led-red : root.tstate == 3 ? T.led-yellow : T.accent;
                         }
                     }
                     HorizontalLayout {
                         Caption {
                             horizontal-stretch: 1;
-                            text: ["Empty: press RECORD (or Space)", "Recording the processed guitar", "Playing", "Overdubbing a layer", "Stopped"][root.loop-state]
+                            text: ["Empty: press RECORD (or Space)", "Recording the processed guitar", "Playing", "Overdubbing a layer", "Stopped"][root.tstate]
                                 + (root.loop-sync && root.drum-on ? " · locked to the bar" : root.count-in && !root.drum-on ? " · one bar count-in" : "");
                             overflow: elide;
                         }
-                        Caption { text: root.loop-state == 0 ? "up to 60 s" : root.loop-time; font-family: T.mono; }
+                        Caption { text: root.tstate == 0 ? "up to 60 s" : root.loop-time; font-family: T.mono; }
                     }
                 }
                 Rectangle { height: 6px; }

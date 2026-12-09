@@ -109,6 +109,33 @@ component BigKnob inherits Rectangle {
         font-weight: 600;
         letter-spacing: 0.5px;
     }
+    // − / + beside the field: one unit per click, so an exact value is reachable with the mouse alone
+    if root.typing: Rectangle {
+        y: 64 * u + 12px * Math.min(k, 1.15);
+        x: (parent.width - 56px) / 2 - 22px;
+        width: 20px;
+        height: 20px;
+        border-radius: T.r;
+        background: mta.has-hover ? T.fill-hover : T.fill;
+        Text { text: "−"; color: T.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        mta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.changed(clamp(p.value - 1, p.min, p.max)); }
+        }
+    }
+    if root.typing: Rectangle {
+        y: 64 * u + 12px * Math.min(k, 1.15);
+        x: (parent.width - 56px) / 2 + 58px;
+        width: 20px;
+        height: 20px;
+        border-radius: T.r;
+        background: pta.has-hover ? T.fill-hover : T.fill;
+        Text { text: "+"; color: T.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        pta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.changed(clamp(p.value + 1, p.min, p.max)); }
+        }
+    }
     if root.typing: Rectangle {
         y: 64 * u + 12px * Math.min(k, 1.15);
         x: (parent.width - 56px) / 2;
@@ -128,11 +155,13 @@ component BigKnob inherits Rectangle {
             color: T.text;
             font-family: T.mono;
             font-size: 11px;
-            input-type: number;
             init => { self.select-all(); self.focus(); }
             accepted => {
                 root.typing = false;
-                root.changed(clamp(round(self.text.to-float()), p.min, p.max));
+                // anything that is not a number leaves the knob alone (to-float would read it as 0)
+                if self.text.is-float() {
+                    root.changed(clamp(round(self.text.to-float()), p.min, p.max));
+                }
                 fs.focus();
             }
             key-pressed(e) => {
@@ -155,7 +184,7 @@ component BigKnob inherits Rectangle {
         font-weight: 600;
     }
     // keyboard: arrows step (Shift = 1 unit), PgUp/PgDn a tenth of the range, Home/End the ends,
-    // Enter types a value, double-click returns to the saved value
+    // Enter or double-click types a value, Backspace / Delete returns to the factory default
     fs := FocusScope {
         key-pressed(e) => {
             if e.text == Key.UpArrow || e.text == Key.RightArrow {
@@ -175,6 +204,7 @@ component BigKnob inherits Rectangle {
                 return accept;
             }
             if e.text == Key.Return { root.typing = true; return accept; }
+            if e.text == Key.Backspace || e.text == Key.Delete { root.changed(clamp(p.init, p.min, p.max)); return accept; }
             if e.text == Key.Home { root.changed(p.min); return accept; }
             if e.text == Key.End { root.changed(p.max); return accept; }
             reject
@@ -191,7 +221,7 @@ component BigKnob inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: ns-resize;
-        double-clicked => { root.changed(clamp(p.init, p.min, p.max)); }
+        double-clicked => { root.typing = true; }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 fs.focus();

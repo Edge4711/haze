@@ -93,6 +93,7 @@ global Cols {
     out property <length> tags: 170px;
     out property <length> edited: 84px;
     out property <length> add: 28px;
+    out property <length> del: 28px;
 }
 
 /// One preset as a table row: favourite star, number, name, amp (drive dot), effect strip,
@@ -107,6 +108,7 @@ export component PresetRow inherits Rectangle {
     callback opened;
     callback fav;
     callback add;
+    callback trash;
     height: 40px;
     border-radius: T.r;
     background: selected ? T.accent.with-alpha(0.10) : ta.has-hover ? T.fill : transparent;
@@ -254,6 +256,25 @@ export component PresetRow inherits Rectangle {
                 text: "Add to setlist";
             }
         }
+        Rectangle {
+            width: Cols.del;
+            border-radius: T.r-sm;
+            background: dta.has-hover ? T.hover : transparent;
+            Icon {
+                d: Icons.trash;
+                size: 16px;
+                tint: dta.has-hover ? T.text : T.text-3;
+            }
+            dta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.trash(); }
+            }
+            if dta.has-hover: Tip {
+                x: parent.width - self.width;
+                y: parent.height + 2px;
+                text: "Move to trash";
+            }
+        }
     }
 }
 
@@ -275,6 +296,7 @@ component TableHead inherits Rectangle {
         if root.wide: Text { width: Cols.tags; text: "TAGS"; color: T.text-3; font-size: 11px; font-weight: 600; letter-spacing: 0.8px; vertical-alignment: center; }
         Text { width: Cols.edited; text: "EDITED"; color: T.text-3; font-size: 11px; font-weight: 600; letter-spacing: 0.8px; horizontal-alignment: right; vertical-alignment: center; }
         Rectangle { width: Cols.add; }
+        Rectangle { width: Cols.del; }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
 }
@@ -287,6 +309,7 @@ export component LibraryGrid inherits Rectangle {
     callback opened(int);
     callback fav(int);
     callback add(int);
+    callback trash(int);
     property <bool> wide: self.width > 1000px;
     // rows are sized by the grid, never the grid by its rows (`wide` would loop)
 
@@ -304,6 +327,10 @@ export component LibraryGrid inherits Rectangle {
                 root.opened(root.selected-index);
                 return accept;
             }
+            if e.text == Key.Delete && root.selected-index >= 0 {
+                root.trash(root.selected-index);
+                return accept;
+            }
             reject
         }
         VerticalLayout {
@@ -317,6 +344,7 @@ export component LibraryGrid inherits Rectangle {
                     opened => { root.opened(i); }
                     fav => { root.fav(i); }
                     add => { root.add(i); }
+                    trash => { root.trash(i); }
                 }
             }
         }

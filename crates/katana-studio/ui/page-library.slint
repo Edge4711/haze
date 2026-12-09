@@ -27,6 +27,7 @@ export component LibraryPage inherits VerticalLayout {
     callback tone-opened(int);
     callback tone-fav(int);
     callback tone-add(int);
+    callback tone-trash(int);
 
     padding-top: 6px;
     spacing: 12px;
@@ -167,6 +168,7 @@ export component LibraryPage inherits VerticalLayout {
             opened(i) => { tone-opened(i); }
             fav(i) => { tone-fav(i); }
             add(i) => { tone-add(i); }
+            trash(i) => { tone-trash(i); }
         }
         if tones.length == 0 && (query != "" || tag != ""): EmptyState {
             art: 2;

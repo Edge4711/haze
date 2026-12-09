@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { T } from "theme.slint";
 import { SearchField } from "widgets.slint";
-import { ToneRow, Essential, ToneItem } from "library.slint";
+import { ToneRow, Essential, ToneItem, NavItem } from "library.slint";
 import { Menu, Pick, Well } from "parts.slint";
 import { EmptyState } from "art.slint";
 
@@ -10,6 +10,11 @@ export component Picker inherits Rectangle {
     in property <string> nav-selected;
     in property <string> nav-title;
     in property <[Essential]> essentials;
+    in property <[NavItem]> nav;
+    /// connected in AMP mode: the ◀ ▶ arrows can step the amp channels
+    in property <bool> hw-mode;
+    /// true: arrows step the amp's loaded presets; false: the collection picked here
+    in-out property <bool> arrows-amp;
     in property <[ToneRow]> tones;
     in property <int> selected-index;
     in-out property <string> query;
@@ -62,14 +67,41 @@ export component Picker inherits Rectangle {
                             Pick {
                                 text: "All";
                                 led: T.accent;
-                                active: nav-selected == "all";
-                                clicked => { nav-clicked("all"); }
+                                active: nav-selected == "all" && !(hw-mode && arrows-amp);
+                                clicked => { arrows-amp = false; nav-clicked("all"); }
                             }
                             Pick {
                                 text: "Favorites";
                                 led: T.accent;
-                                active: nav-selected == "fav";
-                                clicked => { nav-clicked("fav"); }
+                                active: nav-selected == "fav" && !(hw-mode && arrows-amp);
+                                clicked => { arrows-amp = false; nav-clicked("fav"); }
+                            }
+                        }
+                    }
+                }
+                // what the ◀ ▶ arrows walk: the amp's loaded presets (default) or one of the setlists
+                if hw-mode || nav.length > 0: Flickable {
+                    height: 28px;
+                    content-width: src-row.preferred-width;
+                    src-row := HorizontalLayout {
+                        spacing: 0px;
+                        if hw-mode: Pick {
+                            text: "Amp presets";
+                            led: T.accent;
+                            led-on: true;
+                            active: arrows-amp;
+                            clicked => { arrows-amp = true; }
+                        }
+                        if hw-mode: Rectangle { width: 6px; }
+                        for n in nav: Rectangle {
+                            // other collection kinds take no room (no gap from the layout spacing either)
+                            width: n.kind == 2 ? sp.natural-w + 6px : 0px;
+                            sp := Pick {
+                                x: 0px;
+                                visible: n.kind == 2;
+                                text: n.name;
+                                active: n.id == nav-selected && !(hw-mode && arrows-amp);
+                                clicked => { arrows-amp = false; nav-clicked(n.id); }
                             }
                         }
                     }
