@@ -393,6 +393,8 @@ pub struct App {
     pending_nav: Option<Pending>,
     /// what the toast's Undo button does
     undo_op: Option<UndoOp>,
+    /// earlier trash records still undoable (a second delete must not replace the first)
+    undo_older: Vec<UndoOp>,
     live: Option<String>,
 
     connected: bool,
@@ -597,6 +599,7 @@ impl App {
             hist_other: History::new(Patch::default()),
             pending_nav: None,
             undo_op: None,
+            undo_older: Vec::new(),
             live: None,
             connected: false,
             slot_names: vec![String::new(); 9],
@@ -724,6 +727,7 @@ impl App {
         ui.set_toast_error(error);
         ui.set_toast_action(SharedString::new());
         self.undo_op = None;
+        self.undo_older.clear();
         let w = self.ui.clone();
         self.toast_timer.start(TimerMode::SingleShot, Duration::from_millis(if error { 6000 } else { 3200 }), move || {
             if let Some(u) = w.upgrade() {
@@ -734,6 +738,11 @@ impl App {
 
     /// A toast with an Undo button; `op` runs when it is pressed.
     fn toast_undo(&mut self, msg: impl Into<String>, op: UndoOp) {
+        if let (Some(prev @ UndoOp::Trash(_)), UndoOp::Trash(_)) = (self.undo_op.take(), &op) {
+            self.undo_older.push(prev);
+        } else {
+            self.undo_older.clear();
+        }
         self.undo_op = Some(op);
         let ui = self.ui();
         ui.set_toast(s(msg.into()));
@@ -744,6 +753,7 @@ impl App {
 
     fn clear_toast(&mut self) {
         self.undo_op = None;
+        self.undo_older.clear();
         let ui = self.ui();
         ui.set_toast(SharedString::new());
         ui.set_toast_action(SharedString::new());
@@ -764,9 +774,23 @@ impl App {
                 }
                 self.refresh_nav();
                 self.refresh_list();
-                self.select(&id);
+                // unsaved edits of the open preset stay on screen: the restored one just rejoins the list
+                if !self.has_unsaved() {
+                    self.select(&id);
+                }
+                let older = std::mem::take(&mut self.undo_older);
                 self.clear_toast();
                 self.toast("Preset restored", false);
+                // more deletions in a row: the next record is undoable straight away
+                let mut older = older;
+                if let Some(prev) = older.pop() {
+                    let name = match &prev {
+                        UndoOp::Trash(t) => t.tone.name.clone(),
+                        _ => String::new(),
+                    };
+                    self.toast_undo(format!("Preset restored · “{name}” can be undone too"), prev);
+                    self.undo_older = older;
+                }
             }
             UndoOp::Song { set, tone, pos } => {
                 let r = self.lib.update_setlist(&set, |x| {
@@ -1729,6 +1753,9 @@ impl App {
                 // a fresh chain: looper memory and the user IR went with the old one
                 self.loop_frames = 0;
                 self.track_mem = [false; 2];
+                self.loop_export_wait = false;
+                self.loop_track = 0;
+                ui.set_loop_track(0);
                 self.user_ir = false;
                 self.nam_on = false;
                 self.sync_dsp();
@@ -1756,6 +1783,7 @@ impl App {
     fn stop_engine(&mut self) {
         self.meter_timer.stop();
         self.engine = None;
+        self.loop_export_wait = false;
         self.tuner = None;
         let ui = self.ui();
         ui.set_audio_running(false);
@@ -1806,6 +1834,11 @@ impl App {
             let (pos, len) = (m.loop_pos.load(Relaxed) as f32, m.loop_len.load(Relaxed) as f32);
             let fs = self.engine.as_ref().map_or(48000.0, |e| e.fs());
             ui.set_loop_state(st);
+            // the master loop is gone (cleared, or replaced): there is no track 2 / 3 to point at
+            if st == 0 && self.loop_track != 0 {
+                self.loop_track = 0;
+                ui.set_loop_track(0);
+            }
             let packed = m.loop_tracks.load(Relaxed);
             let tr = [st, ((packed >> 4) & 15) as i32, ((packed >> 8) & 15) as i32];
             use slint::Model;
@@ -1940,13 +1973,17 @@ impl App {
 
     fn loop_export_done(&mut self, buf: &[f32], frames: usize) {
         if frames == 0 {
-            self.toast("Nothing to export", true);
+            self.toast("Nothing to export (the loop was empty or replaced)", true);
             return;
         }
         let fs = self.engine.as_ref().map_or(48000, |e| e.fs() as u32);
         let dir = export_dir();
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let path = dir.join(format!("loop-{stamp}.wav"));
+        // two exports within one second must not overwrite each other
+        let path = (0..)
+            .map(|n| dir.join(if n == 0 { format!("loop-{stamp}.wav") } else { format!("loop-{stamp}-{n}.wav") }))
+            .find(|p| !p.exists())
+            .unwrap_or_else(|| dir.join(format!("loop-{stamp}.wav")));
         let r = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| haze_dsp::write_wav(&path, fs, &buf[..frames * 2]));
         match r {
             Ok(()) => self.toast(format!("Saved {}", path.display()), false),
@@ -1966,6 +2003,7 @@ impl App {
         match haze_dsp::practice::loop_from_wav(&p, fs, cap) {
             Ok((buf, n)) => {
                 if e.send(haze_dsp::Cmd::LoadLoop(buf, n)) {
+                    self.track_mem = [false; 2];
                     self.toast(format!("Loop loaded: {:.1} s", n as f32 / fs), false);
                 }
             }
@@ -1997,6 +2035,14 @@ impl App {
         }
         if let Some(e) = self.engine.as_mut() {
             e.send(if track == 0 { haze_dsp::Cmd::Loop(act) } else { haze_dsp::Cmd::LoopTrack(track, act) });
+        }
+        // a cleared track keeps its old samples in memory: the next use gets a fresh, zeroed buffer
+        if act == Clear {
+            if track == 0 {
+                self.track_mem = [false; 2];
+            } else {
+                self.track_mem[track - 1] = false;
+            }
         }
     }
 

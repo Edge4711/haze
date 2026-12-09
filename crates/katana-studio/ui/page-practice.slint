@@ -626,7 +626,7 @@ export component PracticePage inherits VerticalLayout {
                         text: "■";
                         width: 36px;
                         height: 40px;
-                        enabled: root.engine && (root.tstate != 0 || root.loop-wait > 0);
+                        enabled: root.engine && (root.loop-state != 0 || root.loop-wait > 0);
                         clicked => { root.loop-action(1); }
                     }
                     Btn {

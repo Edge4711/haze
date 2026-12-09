@@ -344,3 +344,25 @@ fn extra_tracks_follow_the_first_loop() {
     run(&mut c, 640);
     assert_eq!((st(0), st(1)), (LoopState::Empty, LoopState::Empty));
 }
+
+#[test]
+fn stop_rewinds_a_stopped_loop_and_load_cancels_an_export() {
+    use haze_dsp::practice::Looper;
+    let mut lp = Looper::new();
+    lp.set_buffer(vec![0f32; 48000 * 4].into_boxed_slice());
+    lp.action(LoopAction::Cycle);
+    for _ in 0..10000 {
+        lp.tick(0.1, 0.1);
+    }
+    lp.action(LoopAction::Cycle);
+    lp.action(LoopAction::Stop);
+    for _ in 0..500 {
+        lp.tick(0.0, 0.0);
+    }
+    assert!(lp.pos > 0, "a stopped loop keeps cycling its position");
+    lp.action(LoopAction::Stop);
+    assert_eq!(lp.pos, 0);
+    lp.begin_export(vec![0f32; 48000 * 2].into_boxed_slice()).unwrap();
+    assert!(lp.cancel_export().is_some());
+    assert!(lp.pump_export(4096, &[]).is_none());
+}

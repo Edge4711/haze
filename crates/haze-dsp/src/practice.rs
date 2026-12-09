@@ -122,6 +122,11 @@ impl Looper {
         true
     }
 
+    /// Abandon a running export; the destination goes back so it can be reported as cancelled.
+    pub fn cancel_export(&mut self) -> Option<Box<[f32]>> {
+        self.export.take().map(|(dst, _)| dst)
+    }
+
     /// Install a ready-made loop (`frames` stereo frames in the buffer's [base L, base R, 0, 0]
     /// layout) and start playing it. Returns the old buffer for freeing elsewhere.
     pub fn load(&mut self, b: Box<[f32]>, frames: usize) -> Box<[f32]> {
@@ -176,6 +181,8 @@ impl Looper {
                 self.state = Stopped;
                 self.pos = 0;
             }
+            // a second STOP rewinds a stopped loop, so every track resumes from the same place
+            (LoopAction::Stop, Stopped) => self.pos = 0,
             (LoopAction::Undo, Playing | Overdubbing | Stopped) => {
                 if self.layer_live {
                     self.layer_live = false;
