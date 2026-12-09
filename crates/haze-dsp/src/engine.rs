@@ -161,6 +161,7 @@ pub struct Engine {
     _out: cpal::Stream,
     cmds: rtrb::Producer<Cmd>,
     trash: rtrb::Consumer<Trash>,
+    loop_export: Option<(Box<[f32]>, usize)>,
     pub tuner: rtrb::Consumer<f32>,
     pub meters: Arc<Meters>,
     pub info: Info,
@@ -255,6 +256,7 @@ impl Engine {
             _out: out,
             cmds: h.cmds,
             trash: h.trash,
+            loop_export: None,
             tuner: tuner_rx,
             meters,
             info: Info {
@@ -275,7 +277,17 @@ impl Engine {
 
     /// Free objects the audio thread replaced. Call regularly from the UI thread.
     pub fn collect_trash(&mut self) {
-        while self.trash.pop().is_ok() {}
+        while let Ok(t) = self.trash.pop() {
+            if let Trash::LoopExport(b, n) = t {
+                self.loop_export = Some((b, n));
+            }
+        }
+    }
+
+    /// The copy of the loop asked for with `Cmd::ExportLoop`, once the audio thread has made it.
+    pub fn take_loop_export(&mut self) -> Option<(Box<[f32]>, usize)> {
+        self.collect_trash();
+        self.loop_export.take()
     }
 
     pub fn fs(&self) -> f32 {

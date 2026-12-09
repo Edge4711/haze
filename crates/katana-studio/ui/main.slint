@@ -243,6 +243,7 @@ export component MainWindow inherits Window {
     callback tone-clicked(int);
     callback tone-activated(int);
     callback tone-fav(int);
+    callback tone-trash(int);
     callback essential-clicked(string);
     callback amp-family(int);
     callback amp-variation(bool);
@@ -288,6 +289,7 @@ export component MainWindow inherits Window {
     callback di-toggled(bool);
     callback transport();
     callback loop-action(int);
+    callback loop-import(string);
     callback drum-toggled(bool);
     callback drum-pattern-picked(int);
     callback bpm-changed(int);
@@ -405,11 +407,14 @@ export component MainWindow inherits Window {
 
     property <int> confirm-slot: -1;
     property <bool> show-import;
+    property <bool> show-loop-import;
     property <bool> show-tags;
     in-out property <bool> show-keys;
     in-out property <int> add-tone: -1;
     property <bool> show-slot-picker;
     in-out property <bool> show-picker;
+    /// ◀ ▶ step the amp's loaded presets (true) or the collection chosen in Browse (false)
+    in-out property <bool> arrows-amp: true;
     /// stage view over everything, window goes full screen
     in-out property <bool> live-open;
     full-screen: live-open;
@@ -671,6 +676,7 @@ export component MainWindow inherits Window {
                 }
                 tone-fav(i) => { root.tone-fav(i); }
                 tone-add(i) => { add-tone = i; }
+                tone-trash(i) => { root.tone-trash(i); }
             }
 
             // ============================================= page: Setlists (collections | numbered songs)
@@ -802,7 +808,9 @@ export component MainWindow inherits Window {
                 di-name: di-name;
                 tab: practice-tab;
                 tab-picked(t) => { root.practice-tab-picked(t); }
-                loop-action(a) => { root.loop-action(a); }
+                loop-action(a) => {
+                    if a == 6 { show-loop-import = true; } else { root.loop-action(a); }
+                }
                 drum-toggled(o) => { root.drum-toggled(o); }
                 drum-pattern-picked(i) => { root.drum-pattern-picked(i); }
                 user-slot-picked(i) => { root.user-slot-picked(i); }
@@ -1043,6 +1051,9 @@ export component MainWindow inherits Window {
     }
 
     if show-picker: Picker {
+        nav: nav;
+        hw-mode: hw-mode;
+        arrows-amp <=> root.arrows-amp;
         nav-selected: nav-selected;
         nav-title: nav-title;
         essentials: essentials;
@@ -1158,6 +1169,17 @@ export component MainWindow inherits Window {
         saved(t) => {
             set-tags(t);
             show-tags = false;
+        }
+    }
+
+    if show-loop-import: ImportDialog {
+        title: "Import loop";
+        hint: "Path to a .wav file (any sample rate, mono or stereo, up to 60 s). It replaces the loop and starts playing.";
+        windows: false;
+        dismissed => { show-loop-import = false; }
+        import-path(p) => {
+            root.loop-import(p);
+            show-loop-import = false;
         }
     }
 

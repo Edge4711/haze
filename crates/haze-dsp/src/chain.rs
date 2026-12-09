@@ -34,6 +34,11 @@ pub enum Cmd {
     /// Memory for the looper: interleaved [base L, base R, layer L, layer R] frames.
     SetLoopBuffer(Box<[f32]>),
     Loop(LoopAction),
+    /// A finished loop to play (buffer in the looper layout, frames used); replaces the current one.
+    LoadLoop(Box<[f32]>, usize),
+    /// Destination (interleaved L, R, 2 × frames) for a copy of the current loop; it comes back
+    /// through the trash ring as `Trash::LoopExport`.
+    ExportLoop(Box<[f32]>),
     /// Drum machine back to bar start (on start / tempo tap).
     DrumsRestart,
     /// A NAM capture for the AMP stage (built, prewarmed and levelled off this thread), or none.
@@ -45,6 +50,8 @@ pub enum Trash {
     Ir(Box<IrSpectrum>),
     Di(Box<Vec<f32>>),
     Loop(Box<[f32]>),
+    /// A looper export: the copy and its length in frames (0: there was nothing to copy).
+    LoopExport(Box<[f32]>, usize),
     Nam(Box<NamAmp>),
 }
 
@@ -244,6 +251,21 @@ impl Chain {
                     }
                 }
                 Cmd::Loop(a) => self.loop_request(a),
+                Cmd::LoadLoop(b, frames) => {
+                    self.loop_wait = None;
+                    self.count_in = false;
+                    let old = self.looper.load(b, frames);
+                    if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::Loop(old)) {
+                        std::mem::forget(t);
+                    }
+                }
+                Cmd::ExportLoop(dst) => {
+                    if let Err(dst) = self.looper.begin_export(dst) {
+                        if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::LoopExport(dst, 0)) {
+                            std::mem::forget(t);
+                        }
+                    }
+                }
                 Cmd::DrumsRestart => self.drums.reset(),
                 Cmd::SetNam(n) => {
                     if let Some(old) = std::mem::replace(&mut self.nam, n) {
@@ -287,6 +309,11 @@ impl Chain {
     pub fn process(&mut self, input: &[f32], out_l: &mut [f32], out_r: &mut [f32]) {
         let _ftz = NoDenormals::new();
         self.poll_cmds();
+        if let Some((b, n)) = self.looper.pump_export(4096) {
+            if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::LoopExport(b, n)) {
+                std::mem::forget(t);
+            }
+        }
         let p = &*self.params;
         let use_di = p.on(P::Source) && !self.di.is_empty();
         let in_g = db(p.get(P::InputGainDb));

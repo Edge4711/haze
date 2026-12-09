@@ -452,6 +452,8 @@ pub struct App {
     // ---- practice suite
     /// looper memory handed to the current engine instance (frames), 0 = none yet
     loop_frames: usize,
+    /// a loop export was asked for and the audio thread has not handed the copy back yet
+    loop_export_wait: bool,
     /// a user cabinet .wav sits in IR slot 3 and overrides the voicing's cab
     user_ir: bool,
     taps: Vec<std::time::Instant>,
@@ -633,6 +635,7 @@ impl App {
             meter_tick: 0,
             clip_hold: [0; 2],
             loop_frames: 0,
+            loop_export_wait: false,
             user_ir: false,
             taps: Vec::new(),
             ir_packs: Vec::new(),
@@ -1011,6 +1014,31 @@ impl App {
     }
 
     /// The one way the UI opens another preset: asks first when that would throw edits away.
+    /// Move a preset to the trash (undoable). Works for any library row, selected or not;
+    /// when it was the open one the editor moves on to the first remaining preset.
+    fn trash_tone(&mut self, id: &str) {
+        let name = self.lib.tone(id).map(|t| t.name.clone()).unwrap_or_default();
+        match self.lib.trash_tone_undoable(id) {
+            Ok(t) => {
+                let was_open = self.sel.as_deref() == Some(id);
+                if was_open {
+                    self.sel = None;
+                }
+                self.refresh_nav();
+                self.refresh_list();
+                if was_open {
+                    if let Some(first) = self.visible.first().cloned() {
+                        self.select(&first);
+                    } else {
+                        self.refresh_editor();
+                    }
+                }
+                self.toast_undo(format!("“{name}” moved to trash"), UndoOp::Trash(t));
+            }
+            Err(e) => self.toast(e.to_string(), true),
+        }
+    }
+
     fn go_to(&mut self, id: &str, audition_it: bool) {
         if self.sel.as_deref() == Some(id) {
             return;
@@ -1786,6 +1814,12 @@ impl App {
                 p.meters(&m, on_page && ui.get_practice_tab() == crate::practice::TAB_MIXER);
             }
         }
+        if self.loop_export_wait {
+            if let Some((buf, n)) = self.engine.as_mut().and_then(|e| e.take_loop_export()) {
+                self.loop_export_wait = false;
+                self.loop_export_done(&buf, n);
+            }
+        }
         // the speed trainer moves the tempo from the audio thread
         let bpm = self.dsp.get(haze_dsp::P::Bpm).round() as i32;
         if bpm != self.pr.bpm {
@@ -1872,8 +1906,65 @@ impl App {
         }
     }
 
+    /// Save the loop on the audio thread as a stereo 32-bit float .wav in the export folder.
+    fn loop_export(&mut self) {
+        if self.loop_export_wait {
+            return;
+        }
+        let state = self.ui().get_loop_state();
+        if state == 0 || state == 1 || self.loop_frames == 0 {
+            self.toast("Record a loop first", true);
+            return;
+        }
+        let dst = vec![0f32; self.loop_frames * 2].into_boxed_slice();
+        if let Some(e) = self.engine.as_mut() {
+            if e.send(haze_dsp::Cmd::ExportLoop(dst)) {
+                self.loop_export_wait = true;
+            }
+        }
+    }
+
+    fn loop_export_done(&mut self, buf: &[f32], frames: usize) {
+        if frames == 0 {
+            self.toast("Nothing to export", true);
+            return;
+        }
+        let fs = self.engine.as_ref().map_or(48000, |e| e.fs() as u32);
+        let dir = export_dir();
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let path = dir.join(format!("loop-{stamp}.wav"));
+        let r = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| haze_dsp::write_wav(&path, fs, &buf[..frames * 2]));
+        match r {
+            Ok(()) => self.toast(format!("Saved {}", path.display()), false),
+            Err(e) => self.toast(format!("Export failed: {e}"), true),
+        }
+    }
+
+    /// Load a .wav (any rate, mono or stereo, up to the 60 s of looper memory) as the loop and play it.
+    fn loop_import(&mut self, path: &str) {
+        self.ensure_loop_buffer();
+        let (Some(e), cap) = (self.engine.as_mut(), self.loop_frames) else {
+            self.toast("Start the audio engine first (PC mode)", true);
+            return;
+        };
+        let p = std::path::PathBuf::from(path.trim().trim_matches('"'));
+        let fs = e.fs();
+        match haze_dsp::practice::loop_from_wav(&p, fs, cap) {
+            Ok((buf, n)) => {
+                if e.send(haze_dsp::Cmd::LoadLoop(buf, n)) {
+                    self.toast(format!("Loop loaded: {:.1} s", n as f32 / fs), false);
+                }
+            }
+            Err(err) => self.toast(format!("Import failed: {err}"), true),
+        }
+    }
+
     fn loop_action(&mut self, a: i32) {
         use haze_dsp::LoopAction::*;
+        if a == 5 {
+            self.loop_export();
+            return;
+        }
         self.ensure_loop_buffer();
         let act = match a {
             0 => Cycle,
@@ -3836,7 +3927,7 @@ fn bind(ui: &MainWindow) {
     }));
     // ◀ ▶ in the preset header: step through amp channels in AMP mode, or collection presets otherwise
     ui.on_tone_step(|d| with_app(|a| {
-        if a.ui().get_hw_mode() && a.amp_model.is_some() {
+        if a.ui().get_hw_mode() && a.amp_model.is_some() && a.ui().get_arrows_amp() {
             let n = 9i32;
             let cur = a.cur_slot as i32;
             let next = (cur + d).rem_euclid(n) as u8;
@@ -4034,20 +4125,11 @@ fn bind(ui: &MainWindow) {
     }));
     ui.on_delete_tone(|| with_app(|a| {
         let Some(id) = a.sel.clone() else { return };
-        let name = a.lib.tone(&id).map(|t| t.name.clone()).unwrap_or_default();
-        match a.lib.trash_tone_undoable(&id) {
-            Ok(t) => {
-                a.sel = None;
-                a.refresh_nav();
-                a.refresh_list();
-                if let Some(first) = a.visible.first().cloned() {
-                    a.select(&first);
-                } else {
-                    a.refresh_editor();
-                }
-                a.toast_undo(format!("“{name}” moved to trash"), UndoOp::Trash(t));
-            }
-            Err(e) => a.toast(e.to_string(), true),
+        a.trash_tone(&id);
+    }));
+    ui.on_tone_trash(|i| with_app(|a| {
+        if let Some(id) = a.visible.get(i as usize).cloned() {
+            a.trash_tone(&id);
         }
     }));
     ui.on_export_tone(|| with_app(|a| {
@@ -4119,6 +4201,7 @@ fn bind(ui: &MainWindow) {
     ui.on_pull_slot(|i| with_app(|a| a.dev.send(Cmd::ReadSlot(i as u8))));
     ui.on_backup_amp(|| with_app(|a| a.dev.send(Cmd::ReadAllSlots)));
     ui.on_import_path(|p| with_app(|a| a.import_path(&p)));
+    ui.on_loop_import(|p| with_app(|a| a.loop_import(&p)));
     ui.on_import_windows(|| with_app(|a| {
         let dirs = find_bts_dirs();
         if dirs.is_empty() {

@@ -52,11 +52,60 @@ pub struct Looper {
     layer_live: bool,
     merge_left: usize,
     wipe_left: usize,
+    /// running export: destination (interleaved L, R) and frames copied so far
+    export: Option<(Box<[f32]>, usize)>,
 }
 
 impl Looper {
     pub fn new() -> Self {
-        Looper { buf: Box::new([]), state: LoopState::Empty, len: 0, pos: 0, layer_live: false, merge_left: 0, wipe_left: 0 }
+        Looper { buf: Box::new([]), state: LoopState::Empty, len: 0, pos: 0, layer_live: false, merge_left: 0, wipe_left: 0, export: None }
+    }
+
+    /// Start copying the mixed loop into `dst` (needs `2 * len` samples). `pump_export` does
+    /// the work a slice per audio block, so a 60 s loop never costs one long callback.
+    /// Err: nothing to export or `dst` too small; the box comes back untouched.
+    pub fn begin_export(&mut self, dst: Box<[f32]>) -> Result<(), Box<[f32]>> {
+        if self.len == 0 || dst.len() < self.len * 2 || self.export.is_some() {
+            return Err(dst);
+        }
+        self.export = Some((dst, 0));
+        Ok(())
+    }
+
+    /// Copy up to `frames` frames of a running export; returns the finished destination and
+    /// the number of frames in it.
+    pub fn pump_export(&mut self, frames: usize) -> Option<(Box<[f32]>, usize)> {
+        let (dst, done) = self.export.as_mut()?;
+        let end = (*done + frames).min(self.len);
+        for f in *done..end {
+            let i = f * 4;
+            let (l, r) = if self.layer_live { (self.buf[i] + self.buf[i + 2], self.buf[i + 1] + self.buf[i + 3]) } else { (self.buf[i], self.buf[i + 1]) };
+            dst[f * 2] = l;
+            dst[f * 2 + 1] = r;
+        }
+        *done = end;
+        if end >= self.len {
+            let (dst, _) = self.export.take()?;
+            return Some((dst, self.len));
+        }
+        None
+    }
+
+    /// Install a ready-made loop (`frames` stereo frames in the buffer's [base L, base R, 0, 0]
+    /// layout) and start playing it. Returns the old buffer for freeing elsewhere.
+    pub fn load(&mut self, b: Box<[f32]>, frames: usize) -> Box<[f32]> {
+        let old = self.set_buffer(b);
+        self.export = None;
+        self.len = frames.min(self.capacity());
+        self.pos = 0;
+        self.merge_left = 0;
+        self.wipe_left = 0;
+        if self.len >= 2400 {
+            self.state = LoopState::Playing;
+        } else {
+            self.len = 0;
+        }
+        old
     }
 
     pub fn capacity(&self) -> usize {
@@ -201,6 +250,43 @@ impl Looper {
             self.wipe_left -= 1;
         }
     }
+}
+
+/// A .wav as a looper buffer of `capacity` frames at `fs`: any bit depth, mono or stereo,
+/// linearly resampled and cut to the capacity. Returns the buffer and the frames used.
+pub fn loop_from_wav(path: &std::path::Path, fs: f32, capacity: usize) -> Result<(Box<[f32]>, usize), String> {
+    let mut r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let spec = r.spec();
+    let ch = spec.channels.max(1) as usize;
+    let raw: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => r.samples::<f32>().map(|s| s.unwrap_or(0.0)).collect(),
+        hound::SampleFormat::Int => {
+            let k = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
+            r.samples::<i32>().map(|s| s.unwrap_or(0) as f32 * k).collect()
+        }
+    };
+    let n = raw.len() / ch;
+    if n == 0 {
+        return Err("empty WAV file".into());
+    }
+    let at = |f: usize, c: usize| raw[f.min(n - 1) * ch + c.min(ch - 1)];
+    let ratio = spec.sample_rate as f32 / fs;
+    let frames = (((n as f32) / ratio) as usize).min(capacity);
+    if frames < 2400 {
+        return Err("the file is shorter than 50 ms".into());
+    }
+    let mut buf = vec![0f32; capacity * 4].into_boxed_slice();
+    for f in 0..frames {
+        let p = f as f32 * ratio;
+        let j = p as usize;
+        let t = p - j as f32;
+        for c in 0..2 {
+            let a = at(j, c);
+            let b = at(j + 1, c);
+            buf[f * 4 + c] = a + (b - a) * t;
+        }
+    }
+    Ok((buf, frames))
 }
 
 impl Default for Looper {

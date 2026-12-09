@@ -916,6 +916,15 @@ export component PracticePage inherits VerticalLayout {
                         compact: true;
                         text: "✕ CLEAR"; height: 36px; horizontal-stretch: 1; tint: T.led-red; enabled: root.engine && (root.loop-state != 0 || root.loop-wait > 0); clicked => { root.loop-action(4); } }
                 }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Btn {
+                        compact: true;
+                        text: "EXPORT .WAV"; height: 32px; horizontal-stretch: 1; enabled: root.engine && root.loop-state >= 2; clicked => { root.loop-action(5); } }
+                    Btn {
+                        compact: true;
+                        text: "IMPORT .WAV"; height: 32px; horizontal-stretch: 1; enabled: root.engine; clicked => { root.loop-action(6); } }
+                }
                 VerticalLayout {
                     spacing: 8px;
                     Rectangle {
