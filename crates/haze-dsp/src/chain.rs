@@ -269,7 +269,16 @@ impl Chain {
                 Cmd::LoadLoop(b, frames) => {
                     self.loop_wait = None;
                     self.count_in = false;
-                    self.tracks.iter_mut().for_each(|t| t.action(LoopAction::Clear));
+                    self.tracks.iter_mut().for_each(|t| {
+                        t.action(LoopAction::Clear);
+                        t.len = 0;
+                    });
+                    // an export in flight would read the new loop: report it cancelled instead
+                    if let Some(dst) = self.looper.cancel_export() {
+                        if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::LoopExport(dst, 0)) {
+                            std::mem::forget(t);
+                        }
+                    }
                     let old = self.looper.load(b, frames);
                     if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::Loop(old)) {
                         std::mem::forget(t);

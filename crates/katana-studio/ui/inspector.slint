@@ -109,68 +109,6 @@ component BigKnob inherits Rectangle {
         font-weight: 600;
         letter-spacing: 0.5px;
     }
-    // − / + beside the field: one unit per click, so an exact value is reachable with the mouse alone
-    if root.typing: Rectangle {
-        y: 64 * u + 12px * Math.min(k, 1.15);
-        x: (parent.width - 56px) / 2 - 22px;
-        width: 20px;
-        height: 20px;
-        border-radius: T.r;
-        background: mta.has-hover ? T.fill-hover : T.fill;
-        Text { text: "−"; color: T.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
-        mta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.changed(clamp(p.value - 1, p.min, p.max)); }
-        }
-    }
-    if root.typing: Rectangle {
-        y: 64 * u + 12px * Math.min(k, 1.15);
-        x: (parent.width - 56px) / 2 + 58px;
-        width: 20px;
-        height: 20px;
-        border-radius: T.r;
-        background: pta.has-hover ? T.fill-hover : T.fill;
-        Text { text: "+"; color: T.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
-        pta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.changed(clamp(p.value + 1, p.min, p.max)); }
-        }
-    }
-    if root.typing: Rectangle {
-        y: 64 * u + 12px * Math.min(k, 1.15);
-        x: (parent.width - 56px) / 2;
-        width: 56px;
-        height: 20px;
-        border-radius: T.r;
-        background: T.well;
-        border-width: 1px;
-        border-color: T.accent;
-        TextInput {
-            x: 4px;
-            width: parent.width - 8px;
-            height: parent.height;
-            text: p.value;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            color: T.text;
-            font-family: T.mono;
-            font-size: 11px;
-            init => { self.select-all(); self.focus(); }
-            accepted => {
-                root.typing = false;
-                // anything that is not a number leaves the knob alone (to-float would read it as 0)
-                if self.text.is-float() {
-                    root.changed(clamp(round(self.text.to-float()), p.min, p.max));
-                }
-                fs.focus();
-            }
-            key-pressed(e) => {
-                if e.text == Key.Escape { root.typing = false; fs.focus(); return accept; }
-                reject
-            }
-            changed has-focus => { if !self.has-focus { root.typing = false; } }
-        }
-    }
     if !root.typing: Text {
         y: 64 * u + 14px * Math.min(k, 1.15);
         width: parent.width - 8px;
@@ -238,6 +176,68 @@ component BigKnob inherits Rectangle {
         scroll-event(e) => {
             root.changed(clamp(p.value + (e.delta-y > 0 ? 1 : -1) * Math.max(1, round((p.max - p.min) / 100)), p.min, p.max));
             accept
+        }
+    }
+    // after `ta` so these sit above the knob's touch area and get their own presses
+    if root.typing: Rectangle {
+        y: 64 * u + 12px * Math.min(k, 1.15);
+        x: (parent.width - 56px) / 2 - 22px;
+        width: 20px;
+        height: 20px;
+        border-radius: T.r;
+        background: mta.has-hover ? T.fill-hover : T.fill;
+        Text { text: "−"; color: T.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        mta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.changed(clamp(p.value - 1, p.min, p.max)); }
+        }
+    }
+    if root.typing: Rectangle {
+        y: 64 * u + 12px * Math.min(k, 1.15);
+        x: (parent.width - 56px) / 2 + 58px;
+        width: 20px;
+        height: 20px;
+        border-radius: T.r;
+        background: pta.has-hover ? T.fill-hover : T.fill;
+        Text { text: "+"; color: T.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        pta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.changed(clamp(p.value + 1, p.min, p.max)); }
+        }
+    }
+    if root.typing: Rectangle {
+        y: 64 * u + 12px * Math.min(k, 1.15);
+        x: (parent.width - 56px) / 2;
+        width: 56px;
+        height: 20px;
+        border-radius: T.r;
+        background: T.well;
+        border-width: 1px;
+        border-color: T.accent;
+        TextInput {
+            x: 4px;
+            width: parent.width - 8px;
+            height: parent.height;
+            text: p.value;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: T.text;
+            font-family: T.mono;
+            font-size: 11px;
+            init => { self.select-all(); self.focus(); }
+            accepted => {
+                root.typing = false;
+                // anything that is not a number leaves the knob alone (to-float would read it as 0)
+                if self.text.is-float() {
+                    root.changed(clamp(round(self.text.to-float()), p.min, p.max));
+                }
+                fs.focus();
+            }
+            key-pressed(e) => {
+                if e.text == Key.Escape { root.typing = false; fs.focus(); return accept; }
+                reject
+            }
+            changed has-focus => { if !self.has-focus { root.typing = false; } }
         }
     }
 }
