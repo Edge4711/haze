@@ -289,7 +289,7 @@ fn loop_export_and_import_roundtrip() {
     lp.begin_export(vec![0f32; 48000 * 2].into_boxed_slice()).unwrap();
     let mut out = None;
     for _ in 0..16 {
-        if let Some(r) = lp.pump_export(4096) {
+        if let Some(r) = lp.pump_export(4096, &[]) {
             out = Some(r);
             break;
         }
@@ -308,4 +308,39 @@ fn loop_export_and_import_roundtrip() {
     lp2.load(back, m);
     assert_eq!((lp2.state, lp2.len), (LoopState::Playing, frames));
     let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn extra_tracks_follow_the_first_loop() {
+    let p = Arc::new(Params::default());
+    let (mut c, mut h, m) = chain(&p);
+    h.cmds.push(Cmd::SetTrackBuffer(1, vec![0f32; 4 * 48000 * 20].into_boxed_slice())).ok().unwrap();
+    let st = |i: u32| LoopState::from_u32((m.loop_tracks.load(Relaxed) >> (4 * i)) & 15);
+    // a track needs the first loop to exist
+    h.cmds.push(Cmd::LoopTrack(1, LoopAction::Cycle)).ok().unwrap();
+    run(&mut c, 640);
+    assert_eq!(st(1), LoopState::Empty);
+    // record 1 s on track 1 (counting in is off: no drums), close it
+    p.set(P::CountIn, 0.0);
+    h.cmds.push(Cmd::Loop(LoopAction::Cycle)).ok().unwrap();
+    run(&mut c, 48000);
+    h.cmds.push(Cmd::Loop(LoopAction::Cycle)).ok().unwrap();
+    run(&mut c, 640);
+    assert_eq!(st(0), LoopState::Playing);
+    let len = m.loop_len.load(Relaxed);
+    assert!((47000..49000).contains(&len), "len {len}");
+    // track 2 overdubs, then plays
+    h.cmds.push(Cmd::LoopTrack(1, LoopAction::Cycle)).ok().unwrap();
+    run(&mut c, 640);
+    assert_eq!(st(1), LoopState::Overdubbing);
+    h.cmds.push(Cmd::LoopTrack(1, LoopAction::Cycle)).ok().unwrap();
+    run(&mut c, 640);
+    assert_eq!(st(1), LoopState::Playing);
+    // STOP moves every track, CLEAR on track 1 empties them all
+    h.cmds.push(Cmd::Loop(LoopAction::Stop)).ok().unwrap();
+    run(&mut c, 640);
+    assert_eq!((st(0), st(1)), (LoopState::Stopped, LoopState::Stopped));
+    h.cmds.push(Cmd::Loop(LoopAction::Clear)).ok().unwrap();
+    run(&mut c, 640);
+    assert_eq!((st(0), st(1)), (LoopState::Empty, LoopState::Empty));
 }

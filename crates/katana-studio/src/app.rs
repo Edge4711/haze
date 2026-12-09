@@ -452,6 +452,10 @@ pub struct App {
     // ---- practice suite
     /// looper memory handed to the current engine instance (frames), 0 = none yet
     loop_frames: usize,
+    /// looper track the buttons act on (0 = the loop, 1 and 2 overdub on top) and which of
+    /// tracks 2 / 3 already have memory in the engine
+    loop_track: usize,
+    track_mem: [bool; 2],
     /// a loop export was asked for and the audio thread has not handed the copy back yet
     loop_export_wait: bool,
     /// a user cabinet .wav sits in IR slot 3 and overrides the voicing's cab
@@ -635,6 +639,8 @@ impl App {
             meter_tick: 0,
             clip_hold: [0; 2],
             loop_frames: 0,
+            loop_track: 0,
+            track_mem: [false; 2],
             loop_export_wait: false,
             user_ir: false,
             taps: Vec::new(),
@@ -1722,6 +1728,7 @@ impl App {
                 self.engine = Some(e);
                 // a fresh chain: looper memory and the user IR went with the old one
                 self.loop_frames = 0;
+                self.track_mem = [false; 2];
                 self.user_ir = false;
                 self.nam_on = false;
                 self.sync_dsp();
@@ -1799,6 +1806,13 @@ impl App {
             let (pos, len) = (m.loop_pos.load(Relaxed) as f32, m.loop_len.load(Relaxed) as f32);
             let fs = self.engine.as_ref().map_or(48000.0, |e| e.fs());
             ui.set_loop_state(st);
+            let packed = m.loop_tracks.load(Relaxed);
+            let tr = [st, ((packed >> 4) & 15) as i32, ((packed >> 8) & 15) as i32];
+            use slint::Model;
+            let same = ui.get_loop_tracks().iter().eq(tr.iter().copied());
+            if !same {
+                ui.set_loop_tracks(ModelRc::new(VecModel::from(tr.to_vec())));
+            }
             ui.set_loop_wait(m.loop_wait.load(Relaxed) as i32);
             // recording fills the memory, playback sweeps the loop
             let (prog, secs) = if st == 1 { (len / self.loop_frames.max(1) as f32, len / fs) } else if len > 0.0 { (pos / len, len / fs) } else { (0.0, 0.0) };
@@ -1973,8 +1987,16 @@ impl App {
             3 => Undo,
             _ => Clear,
         };
+        // STOP and PLAY move every track; the rest act on the selected one
+        let track = if matches!(act, Stop | Play) { 0 } else { self.loop_track };
+        if track > 0 && !self.track_mem[track - 1] && self.loop_frames > 0 {
+            let buf = vec![0f32; self.loop_frames * 4].into_boxed_slice();
+            if let Some(e) = self.engine.as_mut() {
+                self.track_mem[track - 1] = e.send(haze_dsp::Cmd::SetTrackBuffer(track, buf));
+            }
+        }
         if let Some(e) = self.engine.as_mut() {
-            e.send(haze_dsp::Cmd::Loop(act));
+            e.send(if track == 0 { haze_dsp::Cmd::Loop(act) } else { haze_dsp::Cmd::LoopTrack(track, act) });
         }
     }
 
@@ -4201,6 +4223,10 @@ fn bind(ui: &MainWindow) {
     ui.on_pull_slot(|i| with_app(|a| a.dev.send(Cmd::ReadSlot(i as u8))));
     ui.on_backup_amp(|| with_app(|a| a.dev.send(Cmd::ReadAllSlots)));
     ui.on_import_path(|p| with_app(|a| a.import_path(&p)));
+    ui.on_loop_track_picked(|k| with_app(|a| {
+        a.loop_track = (k as usize).min(2);
+        a.ui().set_loop_track(a.loop_track as i32);
+    }));
     ui.on_loop_import(|p| with_app(|a| a.loop_import(&p)));
     ui.on_import_windows(|| with_app(|a| {
         let dirs = find_bts_dirs();

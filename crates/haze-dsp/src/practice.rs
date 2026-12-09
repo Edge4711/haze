@@ -74,21 +74,52 @@ impl Looper {
 
     /// Copy up to `frames` frames of a running export; returns the finished destination and
     /// the number of frames in it.
-    pub fn pump_export(&mut self, frames: usize) -> Option<(Box<[f32]>, usize)> {
-        let (dst, done) = self.export.as_mut()?;
-        let end = (*done + frames).min(self.len);
-        for f in *done..end {
-            let i = f * 4;
-            let (l, r) = if self.layer_live { (self.buf[i] + self.buf[i + 2], self.buf[i + 1] + self.buf[i + 3]) } else { (self.buf[i], self.buf[i + 1]) };
+    /// `extra`: the other tracks, summed into the copy (they share this loop's length).
+    pub fn pump_export(&mut self, frames: usize, extra: &[Looper]) -> Option<(Box<[f32]>, usize)> {
+        let (mut dst, mut done) = self.export.take()?;
+        let end = (done + frames).min(self.len);
+        for f in done..end {
+            let (mut l, mut r) = self.mixed(f);
+            for t in extra.iter().filter(|t| t.len == self.len) {
+                let (a, b) = t.mixed(f);
+                l += a;
+                r += b;
+            }
             dst[f * 2] = l;
             dst[f * 2 + 1] = r;
         }
-        *done = end;
+        done = end;
         if end >= self.len {
-            let (dst, _) = self.export.take()?;
             return Some((dst, self.len));
         }
+        self.export = Some((dst, done));
         None
+    }
+
+    /// What this track plays at frame `f`: base plus the live overdub layer.
+    #[inline]
+    pub fn mixed(&self, f: usize) -> (f32, f32) {
+        let i = f * 4;
+        if self.layer_live {
+            (self.buf[i] + self.buf[i + 2], self.buf[i + 1] + self.buf[i + 3])
+        } else {
+            (self.buf[i], self.buf[i + 1])
+        }
+    }
+
+    /// Become a silent track of a loop another track recorded: same length, same position, ready
+    /// to take an overdub. False when this track's memory is too small for that length.
+    pub fn follow(&mut self, len: usize, pos: usize) -> bool {
+        if len == 0 || self.capacity() < len {
+            return false;
+        }
+        self.len = len;
+        self.pos = pos % len;
+        self.layer_live = false;
+        self.merge_left = 0;
+        self.wipe_left = 0;
+        self.state = LoopState::Playing;
+        true
     }
 
     /// Install a ready-made loop (`frames` stereo frames in the buffer's [base L, base R, 0, 0]

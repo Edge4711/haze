@@ -84,6 +84,9 @@ export component MainWindow inherits Window {
     in property <bool> di-on: true;
     // practice suite (page 6)
     in property <int> loop-state;
+    in property <[int]> loop-tracks;
+    in-out property <int> loop-track;
+    callback loop-track-picked(int);
     in property <float> loop-progress;
     in property <string> loop-time: "0.0 s";
     in property <bool> drum-on;
@@ -775,6 +778,9 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 engine: !T.hw && audio-running;
                 loop-state: loop-state;
+                loop-tracks: loop-tracks;
+                loop-track: loop-track;
+                loop-track-picked(k) => { root.loop-track-picked(k); }
                 loop-progress: loop-progress;
                 loop-time: loop-time;
                 loop-wait: loop-wait;

@@ -302,6 +302,8 @@ pub struct Meters {
     pub loop_state: AtomicU32,
     pub loop_pos: AtomicU32,
     pub loop_len: AtomicU32,
+    /// `LoopState` of tracks 1..3, 4 bits each (track 1 lowest)
+    pub loop_tracks: AtomicU32,
     /// current 16th of the drum bar (0..15)
     pub drum_step: AtomicU32,
     /// looper request on hold: 0 none, 1 waiting for the bar line, 2 counting in

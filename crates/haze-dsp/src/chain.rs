@@ -34,6 +34,11 @@ pub enum Cmd {
     /// Memory for the looper: interleaved [base L, base R, layer L, layer R] frames.
     SetLoopBuffer(Box<[f32]>),
     Loop(LoopAction),
+    /// Looper action on track 2 or 3 (index 1 or 2): they overdub on top of track 1's loop.
+    /// STOP and PLAY always move every track together.
+    LoopTrack(usize, LoopAction),
+    /// Memory for track 2 or 3 (index 1 or 2), same layout as `SetLoopBuffer`.
+    SetTrackBuffer(usize, Box<[f32]>),
     /// A finished loop to play (buffer in the looper layout, frames used); replaces the current one.
     LoadLoop(Box<[f32]>, usize),
     /// Destination (interleaved L, R, 2 × frames) for a copy of the current loop; it comes back
@@ -82,6 +87,8 @@ pub struct Chain {
     reverb: Verb,
     limiter: Limiter,
     looper: Looper,
+    /// tracks 2 and 3: follow the length of `looper`
+    tracks: [Looper; 2],
     drums: Drums,
     drums_were_on: bool,
     /// looper request held for the next bar line (sync) or the end of the count-in
@@ -181,6 +188,7 @@ impl Chain {
             reverb: Verb::new(fs),
             limiter: Limiter::new(fs),
             looper: Looper::new(),
+            tracks: [Looper::new(), Looper::new()],
             drums: Drums::new(fs),
             drums_were_on: false,
             loop_wait: None,
@@ -251,9 +259,17 @@ impl Chain {
                     }
                 }
                 Cmd::Loop(a) => self.loop_request(a),
+                Cmd::LoopTrack(t, a) => self.track_action(t, a),
+                Cmd::SetTrackBuffer(t, b) => {
+                    let old = self.tracks[t.clamp(1, 2) - 1].set_buffer(b);
+                    if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::Loop(old)) {
+                        std::mem::forget(t);
+                    }
+                }
                 Cmd::LoadLoop(b, frames) => {
                     self.loop_wait = None;
                     self.count_in = false;
+                    self.tracks.iter_mut().for_each(|t| t.action(LoopAction::Clear));
                     let old = self.looper.load(b, frames);
                     if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::Loop(old)) {
                         std::mem::forget(t);
@@ -278,6 +294,40 @@ impl Chain {
         }
     }
 
+    /// A looper action on track 2 / 3 (`t` 1 or 2). They need track 1's loop to exist.
+    fn track_action(&mut self, t: usize, a: LoopAction) {
+        let t = t.clamp(1, 2) - 1;
+        let master = (self.looper.len, self.looper.pos, self.looper.state);
+        match a {
+            LoopAction::Stop | LoopAction::Play => {
+                self.loop_request(a);
+                return;
+            }
+            _ => {}
+        }
+        if master.0 == 0 || matches!(master.2, LoopState::Recording | LoopState::Empty) {
+            return;
+        }
+        if a == LoopAction::Cycle {
+            // one track records at a time
+            if self.looper.state == LoopState::Overdubbing {
+                self.looper.action(LoopAction::Cycle);
+            }
+            for (i, o) in self.tracks.iter_mut().enumerate() {
+                if i != t && o.state == LoopState::Overdubbing {
+                    o.action(LoopAction::Cycle);
+                }
+            }
+            if self.tracks[t].len == 0 && !self.tracks[t].follow(master.0, master.1) {
+                return;
+            }
+        }
+        self.tracks[t].action(a);
+        if a == LoopAction::Clear {
+            self.tracks[t].len = 0;
+        }
+    }
+
     /// Looper button: immediate, or held for the bar line (drums + sync) / a count-in bar.
     fn loop_request(&mut self, a: LoopAction) {
         let p = &*self.params;
@@ -287,7 +337,7 @@ impl Chain {
             self.loop_wait = None;
             self.count_in = false;
             if matches!(a, LoopAction::Clear | LoopAction::Stop) {
-                self.looper.action(a);
+                self.master_action(a);
             }
             return;
         }
@@ -300,8 +350,30 @@ impl Chain {
             self.count_in = true;
             self.loop_wait = Some(a);
         } else {
-            self.looper.action(a);
+            self.master_action(a);
         }
+    }
+
+    /// Track 1's action; the other tracks follow CLEAR, STOP and PLAY, and a cycle on track 1
+    /// takes the recording away from them.
+    fn master_action(&mut self, a: LoopAction) {
+        match a {
+            LoopAction::Clear | LoopAction::Stop | LoopAction::Play => {
+                for t in self.tracks.iter_mut() {
+                    t.action(a);
+                    if a == LoopAction::Clear {
+                        t.len = 0;
+                    }
+                }
+            }
+            LoopAction::Cycle => {
+                for t in self.tracks.iter_mut().filter(|t| t.state == LoopState::Overdubbing) {
+                    t.action(LoopAction::Cycle);
+                }
+            }
+            _ => {}
+        }
+        self.looper.action(a);
     }
 
     /// `input`: mono interface input (ignored when the DI player is the source).
@@ -309,12 +381,13 @@ impl Chain {
     pub fn process(&mut self, input: &[f32], out_l: &mut [f32], out_r: &mut [f32]) {
         let _ftz = NoDenormals::new();
         self.poll_cmds();
-        if let Some((b, n)) = self.looper.pump_export(4096) {
+        if let Some((b, n)) = self.looper.pump_export(4096, &self.tracks) {
             if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::LoopExport(b, n)) {
                 std::mem::forget(t);
             }
         }
-        let p = &*self.params;
+        let params = std::sync::Arc::clone(&self.params);
+        let p = &*params;
         let use_di = p.on(P::Source) && !self.di.is_empty();
         let in_g = db(p.get(P::InputGainDb));
         let auto_trim = p.on(P::InputAuto);
@@ -441,7 +514,7 @@ impl Chain {
         // the clock stops with the drums; a sync request then has no bar line to wait for
         if !drums_on && !self.count_in && self.loop_wait.is_some() {
             if let Some(a) = self.loop_wait.take() {
-                self.looper.action(a);
+                self.master_action(a);
             }
         }
 
@@ -604,7 +677,7 @@ impl Chain {
                     if !self.count_in || self.drums.bar >= 2 {
                         self.count_in = false;
                         if let Some(a) = self.loop_wait.take() {
-                            self.looper.action(a);
+                            self.master_action(a);
                         }
                     }
                     if trainer && self.drums.bar > 1 {
@@ -621,7 +694,12 @@ impl Chain {
             }
             // looper records the processed guitar (not the drums), plays back alongside it
             // (pre-fader: the guitar fader is a monitor level, the loop keeps what was played)
-            let (pl, pr) = self.looper.tick(l, r);
+            let (mut pl, mut pr) = self.looper.tick(l, r);
+            for t in self.tracks.iter_mut() {
+                let (a, b) = t.tick(l, r);
+                pl += a;
+                pr += b;
+            }
             let og = self.out_gain.next(out_g) * self.fade;
             self.fade = (self.fade + self.fade_step).min(1.0);
             let gg = self.gtr_fader.next(glev) * og;
@@ -646,6 +724,9 @@ impl Chain {
         self.meters.loop_state.store(self.looper.state as u32, Ordering::Relaxed);
         self.meters.loop_pos.store(self.looper.pos as u32, Ordering::Relaxed);
         self.meters.loop_len.store(self.looper.len as u32, Ordering::Relaxed);
+        // 4 bits per track: LoopState of tracks 1..3
+        let packed = self.looper.state as u32 | (self.tracks[0].state as u32) << 4 | (self.tracks[1].state as u32) << 8;
+        self.meters.loop_tracks.store(packed, Ordering::Relaxed);
         self.meters.drum_step.store(self.drums.step as u32, Ordering::Relaxed);
         let wait = if self.count_in { 2 } else if self.loop_wait.is_some() { 1 } else { 0 };
         self.meters.loop_wait.store(wait, Ordering::Relaxed);
