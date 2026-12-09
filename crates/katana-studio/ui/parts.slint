@@ -22,6 +22,8 @@ export component SlotChip inherits Rectangle {
     callback pull;
     callback push;
     height: 40px;
+    min-width: 0px;
+    preferred-width: 0px;
     border-radius: T.r;
     background: slot.current ? T.fill-press
         : ta.has-hover ? T.fill-hover

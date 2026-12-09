@@ -70,6 +70,7 @@ export component RigHeader inherits HorizontalLayout {
             // (a one-item repeater re-creates the field when another preset loads)
             for nm in [ed-name]: Rectangle {
                 width: Math.max(120px, Math.min(ti.preferred-width + 20px, 520px));
+                height: 40px;
                 horizontal-stretch: 0;
                 Rectangle {
                     y: parent.height - 2px;
@@ -79,6 +80,8 @@ export component RigHeader inherits HorizontalLayout {
                 ti := TextInput {
                     x: 0px;
                     width: parent.width - 20px;
+                    height: 100%;
+                    vertical-alignment: center;
                     text: nm;
                     color: T.silk;
                     font-family: T.display;
