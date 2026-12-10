@@ -116,6 +116,7 @@ fn ui_flows() {
     ui.set_live_open(true);
     ui.invoke_tone_step(1);
     assert_eq!(ui.get_selected_index(), 0);
+    ui.set_live_open(false);
 
     // ---- user tags: chips, filter, search
     ui.invoke_page_picked(1);
@@ -268,7 +269,8 @@ fn ui_flows() {
     assert_eq!(after.setlists.iter().find(|s| s.id == set).unwrap().tones, in_set, "and back in its setlist");
     assert_eq!(ui.get_ed_name(), gone.as_str());
 
-    ui.invoke_unsaved_choice(2); // the prompt the setlist step above left open would silence the shortcuts
+    // the setlist step above left the unsaved prompt open; an open dialog silences the shortcuts under test
+    ui.invoke_unsaved_choice(2);
     // ---- chain by keyboard: arrows pick a block, Alt+arrow moves it, Enter bypasses it
     ui.invoke_page_picked(0);
     slint::ComponentHandle::show(&ui).unwrap();
@@ -354,13 +356,35 @@ fn ui_flows() {
     assert!(ui.get_show_picker(), "Ctrl/Cmd+K opens the finder");
     type_text("2");
     assert!(ui.get_show_picker(), "typing in the finder does not close it");
-    assert_ne!(ui.get_page(), 1, "a typed digit is text, not a shortcut");
+    assert_eq!(ui.get_query(), "2", "the digit went into the search field");
     chord(slint::platform::Key::Control, "2");
-    assert!(ui.get_show_picker(), "no shortcut acts while a dialog is open");
+    assert_eq!(ui.get_page(), 0, "no shortcut acts while a dialog is open");
     key(slint::platform::Key::Escape, false);
     assert!(!ui.get_show_picker(), "Esc closes the finder");
     chord(slint::platform::Key::Control, "2");
     assert!((1..=3).contains(&ui.get_page()), "Ctrl/Cmd+2 works after the finder closed");
+
+    // plain keys do not reach the rig behind a dialog
+    ui.invoke_page_picked(0);
+    ui.invoke_pedal_clicked(1);
+    let space = std::rc::Rc::new(std::cell::Cell::new(0));
+    let sp = space.clone();
+    ui.on_transport(move || sp.set(sp.get() + 1));
+    let sel = ui.get_pedal_selected();
+    ui.set_show_unsaved(true);
+    key(slint::platform::Key::LeftArrow, false);
+    type_text(" ");
+    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing behind a dialog");
+    assert_eq!(space.get(), 0, "Space does not run the transport behind a dialog");
+    ui.set_show_unsaved(false);
+    type_text(" ");
+    assert_eq!(space.get(), 1, "Space works again once the dialog is closed");
+    ui.set_live_open(true);
+    key(slint::platform::Key::LeftArrow, false);
+    chord(slint::platform::Key::Control, "k");
+    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing in the Live view");
+    assert!(!ui.get_show_picker(), "Ctrl/Cmd+K does nothing in the Live view");
+    ui.set_live_open(false);
 
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);
