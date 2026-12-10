@@ -393,6 +393,27 @@ fn ui_flows() {
     key(slint::platform::Key::Escape, false);
     assert!(!ui.get_show_picker());
 
+    // the write-confirm and add-to-setlist cards hold no focus, yet no key acts behind them
+    ui.set_confirm_slot(0);
+    key(slint::platform::Key::LeftArrow, false);
+    type_text(" ");
+    chord(slint::platform::Key::Control, "k");
+    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing behind the write-confirm card");
+    assert_eq!(space.get(), 1, "Space does not run the transport behind the write-confirm card");
+    assert!(!ui.get_show_picker(), "Ctrl/Cmd+K does nothing behind the write-confirm card");
+    ui.set_confirm_slot(-1);
+    ui.set_query("".into());
+    ui.invoke_search("".into());
+    assert!(ui.get_tones().row_count() > 0, "a tone to add");
+    ui.set_add_tone(0);
+    key(slint::platform::Key::LeftArrow, false);
+    type_text(" ");
+    chord(slint::platform::Key::Control, "k");
+    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing behind the add-to-setlist card");
+    assert_eq!(space.get(), 1, "Space does not run the transport behind the add-to-setlist card");
+    assert!(!ui.get_show_picker(), "Ctrl/Cmd+K does nothing behind the add-to-setlist card");
+    ui.set_add_tone(-1);
+
     // a dialog that opens as another closes keeps the focus: Esc cancels the unsaved prompt
     ui.set_query("".into());
     ui.invoke_search("".into());

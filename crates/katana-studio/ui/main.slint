@@ -410,7 +410,7 @@ export component MainWindow inherits Window {
     property <length> opt-x;
     property <length> opt-y;
 
-    property <int> confirm-slot: -1;
+    in-out property <int> confirm-slot: -1;
     property <bool> show-import;
     property <bool> show-loop-import;
     property <bool> show-tags;
@@ -428,7 +428,7 @@ export component MainWindow inherits Window {
     property <int> knob-sel: -1;
 
     /// true while a dialog or the Live view is open: the global shortcuts stay quiet
-    property <bool> modal-open: show-options || show-import || show-loop-import || show-tags || show-keys || show-unsaved || show-telemetry || show-t3k || show-t3k-key || show-ir-lib || show-slot-picker || show-picker || live-open;
+    property <bool> modal-open: show-options || show-import || show-loop-import || show-tags || show-keys || show-unsaved || show-telemetry || show-t3k || show-t3k-key || show-ir-lib || show-slot-picker || show-picker || live-open || confirm-slot >= 0 || (add-tone >= 0 && add-tone < tones.length);
 
     // a dialog that closes takes its focused element with it: give the shortcuts the keyboard back
     changed show-picker => { if !show-picker && !modal-open { keys.focus(); } }
