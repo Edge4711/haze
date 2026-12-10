@@ -431,17 +431,18 @@ export component MainWindow inherits Window {
     property <bool> modal-open: show-options || show-import || show-loop-import || show-tags || show-keys || show-unsaved || show-telemetry || show-t3k || show-t3k-key || show-ir-lib || show-slot-picker || show-picker || live-open;
 
     // a dialog that closes takes its focused element with it: give the shortcuts the keyboard back
-    changed show-picker => { if !show-picker { keys.focus(); } }
-    changed show-slot-picker => { if !show-slot-picker { keys.focus(); } }
-    changed show-unsaved => { if !show-unsaved { keys.focus(); } }
-    changed show-options => { if !show-options { keys.focus(); } }
-    changed show-import => { if !show-import { keys.focus(); } }
-    changed show-loop-import => { if !show-loop-import { keys.focus(); } }
-    changed show-tags => { if !show-tags { keys.focus(); } }
-    changed show-telemetry => { if !show-telemetry { keys.focus(); } }
-    changed show-t3k => { if !show-t3k { keys.focus(); } }
-    changed show-t3k-key => { if !show-t3k-key { keys.focus(); } }
-    changed show-keys => { if !show-keys { keys.focus(); } }
+    changed show-picker => { if !show-picker && !modal-open { keys.focus(); } }
+    changed show-slot-picker => { if !show-slot-picker && !modal-open { keys.focus(); } }
+    changed show-unsaved => { if !show-unsaved && !modal-open { keys.focus(); } }
+    changed show-options => { if !show-options && !modal-open { keys.focus(); } }
+    changed show-import => { if !show-import && !modal-open { keys.focus(); } }
+    changed show-loop-import => { if !show-loop-import && !modal-open { keys.focus(); } }
+    changed show-tags => { if !show-tags && !modal-open { keys.focus(); } }
+    changed show-telemetry => { if !show-telemetry && !modal-open { keys.focus(); } }
+    changed show-t3k => { if !show-t3k && !modal-open { keys.focus(); } }
+    changed show-t3k-key => { if !show-t3k-key && !modal-open { keys.focus(); } }
+    changed show-keys => { if !show-keys && !modal-open { keys.focus(); } }
+    changed live-open => { if !live-open && !modal-open { keys.focus(); } }
 
     // settings: appearance and the PC engine's audio, one place
     settings := PopupWindow {

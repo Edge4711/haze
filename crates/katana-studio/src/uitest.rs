@@ -388,6 +388,27 @@ fn ui_flows() {
     assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing in the Live view");
     assert!(!ui.get_show_picker(), "Ctrl/Cmd+K does nothing in the Live view");
     ui.set_live_open(false);
+    chord(slint::platform::Key::Control, "k");
+    assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after Rust closed the Live view");
+    key(slint::platform::Key::Escape, false);
+    assert!(!ui.get_show_picker());
+
+    // a dialog that opens as another closes keeps the focus: Esc cancels the unsaved prompt
+    ui.set_query("".into());
+    ui.invoke_search("".into());
+    ui.invoke_page_picked(1);
+    ui.invoke_tone_clicked(0);
+    ui.invoke_pedal_knob_step(amp, 0, 1);
+    assert!(ui.get_ed_dirty());
+    ui.invoke_focus_keys();
+    chord(slint::platform::Key::Control, "k");
+    assert!(ui.get_show_picker());
+    ui.set_show_picker(false);
+    ui.invoke_tone_clicked(1);
+    assert!(ui.get_show_unsaved());
+    key(slint::platform::Key::Escape, false);
+    assert!(!ui.get_show_unsaved(), "Esc cancels the prompt that opened as the finder closed");
+    ui.invoke_revert();
 
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);
