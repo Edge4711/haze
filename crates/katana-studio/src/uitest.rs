@@ -268,6 +268,7 @@ fn ui_flows() {
     assert_eq!(after.setlists.iter().find(|s| s.id == set).unwrap().tones, in_set, "and back in its setlist");
     assert_eq!(ui.get_ed_name(), gone.as_str());
 
+    ui.invoke_unsaved_choice(2); // the prompt the setlist step above left open would silence the shortcuts
     // ---- chain by keyboard: arrows pick a block, Alt+arrow moves it, Enter bypasses it
     ui.invoke_page_picked(0);
     slint::ComponentHandle::show(&ui).unwrap();
@@ -284,11 +285,24 @@ fn ui_flows() {
             window.dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Alt.into() });
         }
     };
+    let chord = |m: slint::platform::Key, t: &str| {
+        use slint::platform::WindowEvent;
+        window.dispatch_event(WindowEvent::KeyPressed { text: m.into() });
+        window.dispatch_event(WindowEvent::KeyPressed { text: t.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: t.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: m.into() });
+    };
+    let type_text = |s: &str| {
+        use slint::platform::WindowEvent;
+        for c in s.chars() {
+            window.dispatch_event(WindowEvent::KeyPressed { text: c.to_string().into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: c.to_string().into() });
+        }
+    };
     ui.invoke_focus_keys();
     key(slint::platform::Key::F1, false);
     assert!(ui.get_show_keys(), "F1 reaches the key scope");
     ui.set_show_keys(false);
-    ui.invoke_focus_keys();
     ui.invoke_pedal_clicked(0);
     let start = ui.get_pedal_selected();
     key(slint::platform::Key::RightArrow, false);
@@ -320,7 +334,6 @@ fn ui_flows() {
 
     // knob by keyboard: 1 picks the first knob of the selected block, Up turns it, Esc lets go
     ui.invoke_pedal_clicked(amp);
-    ui.invoke_focus_keys();
     let norm = |ui: &MainWindow| ui.get_pedals().row_data(amp as usize).unwrap().knobs.row_data(0).unwrap().norm;
     let n0 = norm(&ui);
     key(slint::platform::Key::UpArrow, false);
@@ -334,6 +347,20 @@ fn ui_flows() {
     key(slint::platform::Key::UpArrow, false);
     assert_eq!(norm(&ui), n1, "Esc releases the knob");
     ui.invoke_revert();
+
+    // ---- Option B: shortcuts reach `keys` from everywhere
+    ui.invoke_page_picked(0);
+    chord(slint::platform::Key::Control, "k");
+    assert!(ui.get_show_picker(), "Ctrl/Cmd+K opens the finder");
+    type_text("2");
+    assert!(ui.get_show_picker(), "typing in the finder does not close it");
+    assert_ne!(ui.get_page(), 1, "a typed digit is text, not a shortcut");
+    chord(slint::platform::Key::Control, "2");
+    assert!(ui.get_show_picker(), "no shortcut acts while a dialog is open");
+    key(slint::platform::Key::Escape, false);
+    assert!(!ui.get_show_picker(), "Esc closes the finder");
+    chord(slint::platform::Key::Control, "2");
+    assert!((1..=3).contains(&ui.get_page()), "Ctrl/Cmd+2 works after the finder closed");
 
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);

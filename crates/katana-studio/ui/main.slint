@@ -425,6 +425,137 @@ export component MainWindow inherits Window {
     /// knob of the selected block driven from the keyboard (1-3 picks it, ↑/↓ turn it), -1 none
     property <int> knob-sel: -1;
 
+    /// true while a dialog is open: the global shortcuts stay quiet
+    property <bool> modal-open: show-options || show-import || show-loop-import || show-tags || show-keys || show-unsaved || show-telemetry || show-t3k || show-t3k-key || show-ir-lib || show-slot-picker || show-picker;
+
+    // a dialog that closes takes its focused element with it: give the shortcuts the keyboard back
+    changed show-picker => { if !show-picker { keys.focus(); } }
+    changed show-slot-picker => { if !show-slot-picker { keys.focus(); } }
+    changed show-unsaved => { if !show-unsaved { keys.focus(); } }
+    changed show-options => { if !show-options { keys.focus(); } }
+    changed show-import => { if !show-import { keys.focus(); } }
+    changed show-loop-import => { if !show-loop-import { keys.focus(); } }
+    changed show-tags => { if !show-tags { keys.focus(); } }
+    changed show-telemetry => { if !show-telemetry { keys.focus(); } }
+    changed show-t3k => { if !show-t3k { keys.focus(); } }
+    changed show-t3k-key => { if !show-t3k-key { keys.focus(); } }
+    changed show-keys => { if !show-keys { keys.focus(); } }
+
+    // settings: appearance and the PC engine's audio, one place
+    settings := PopupWindow {
+        x: root.width - 372px;
+        y: T.bar-h + 4px;
+        width: 360px;
+        height: 570px + (has-telemetry ? 34px : 0px) + (new-version != "" ? 34px : 0px);
+        close-policy: close-on-click-outside;
+        SettingsMenu {
+            ui-scale: ui-scale;
+            has-telemetry: has-telemetry;
+            telemetry: telemetry;
+            update-check: update-check;
+            new-version: new-version;
+            update-check-toggled(v) => { update-check-toggled(v); }
+            update-download => { settings.close(); update-download(); }
+            telemetry-picked(v) => { telemetry-picked(v); }
+            audio-input: audio-input;
+            audio-device: audio-device;
+            audio-buffer: audio-buffer;
+            audio-rate: audio-rate;
+            limiter: limiter;
+            audio-host: audio-host;
+            skin-picked(i) => { skin-picked(i); }
+            effect-names-picked(v) => { effect-names-picked(v); }
+            hints-toggled(v) => { hints-toggled(v); }
+            ui-scale-picked(z) => { ui-scale-picked(z); }
+            audio-device-request(inp) => { audio-device-request(inp); }
+            audio-buffer-picked(b) => { audio-buffer-picked(b); }
+            audio-rate-picked(r) => { audio-rate-picked(r); }
+            limiter-toggled(v) => { limiter-toggled(v); }
+            close-requested => { settings.close(); }
+        }
+    }
+
+    // Shortcuts: the scope is the parent of the window content, so keys reach it from every focused element.
+    keys := FocusScope {
+        width: 100%;
+        height: 100%;
+        init => { self.focus(); }
+        // Cmd/Ctrl shortcuts run before the focused element, but not while a dialog is open
+        capture-key-pressed(e) => {
+            if modal-open || !e.modifiers.control { return reject; }
+            if e.text == "k" || e.text == "K" {
+                show-picker = true;
+                return accept;
+            }
+            if e.text == "1" || e.text == "2" || e.text == "3" {
+                open-area(e.text == "1" ? 0 : e.text == "2" ? 1 : 2);
+                return accept;
+            }
+            if e.text == "s" || e.text == "S" {
+                if ed-dirty { save(); }
+                return accept;
+            }
+            if e.text == "i" || e.text == "I" {
+                ir-library();
+                return accept;
+            }
+            if e.text == "l" || e.text == "L" {
+                live-open = true;
+                return accept;
+            }
+            reject
+        }
+        key-pressed(e) => {
+            if e.modifiers.control && (e.text == "z" || e.text == "Z") {
+                if e.modifiers.shift { redo(); } else { undo(); }
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "y" || e.text == "Y") {
+                redo();
+                return accept;
+            }
+            if e.text == Key.F1 || e.text == "?" {
+                show-keys = true;
+                return accept;
+            }
+            // chain by keyboard (Rig): ← → pick a block, Alt+← → move it, Enter bypasses it
+            if page == 0 && pedals.length > 0 && (e.text == Key.LeftArrow || e.text == Key.RightArrow) {
+                if e.modifiers.alt {
+                    if pedal-selected >= 0 && pedals[pedal-selected].movable {
+                        pedal-dropped(pedal-selected, e.text == Key.LeftArrow ? pedal-selected - 1 : pedal-selected + 2);
+                    }
+                } else {
+                    knob-sel = -1;
+                    pedal-clicked(Math.max(0, Math.min(pedals.length - 1, (pedal-selected < 0 ? (e.text == Key.RightArrow ? -1 : pedals.length) : pedal-selected) + (e.text == Key.LeftArrow ? -1 : 1))));
+                }
+                return accept;
+            }
+            if page == 0 && pedal-selected >= 0 && pedal-selected < pedals.length && !e.modifiers.control && !e.modifiers.alt
+                && (e.text == "1" || e.text == "2" || e.text == "3") {
+                if pedals[pedal-selected].knobs.length >= (e.text == "1" ? 1 : e.text == "2" ? 2 : 3) {
+                    knob-sel = e.text == "1" ? 0 : e.text == "2" ? 1 : 2;
+                }
+                return accept;
+            }
+            if page == 0 && knob-sel >= 0 && pedal-selected >= 0 && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                pedal-knob-step(pedal-selected, knob-sel, e.text == Key.UpArrow ? 1 : -1);
+                return accept;
+            }
+            if knob-sel >= 0 && e.text == Key.Escape {
+                knob-sel = -1;
+                return accept;
+            }
+            if page == 0 && (e.text == Key.Return) && pedal-selected >= 0 && pedal-selected < pedals.length && pedals[pedal-selected].has-sw {
+                pedal-toggled(pedal-selected);
+                return accept;
+            }
+            if e.text == " " {
+                transport();
+                return accept;
+            }
+            reject
+        }
+
     Panel {
         width: parent.width;
         height: parent.height;
@@ -930,85 +1061,6 @@ export component MainWindow inherits Window {
 
     }
 
-    // Spacebar: DI player transport (standalone). Text fields keep their own spaces.
-    keys := FocusScope {
-        x: 0;
-        y: 0;
-        width: 0;
-        height: 0;
-        init => { self.focus(); }
-        key-pressed(e) => {
-            if e.modifiers.control && (e.text == "k" || e.text == "K") {
-                show-picker = true;
-                return accept;
-            }
-            if e.modifiers.control && (e.text == "1" || e.text == "2" || e.text == "3") {
-                open-area(e.text == "1" ? 0 : e.text == "2" ? 1 : 2);
-                return accept;
-            }
-            if e.modifiers.control && (e.text == "s" || e.text == "S") {
-                if ed-dirty { save(); }
-                return accept;
-            }
-            if e.modifiers.control && (e.text == "z" || e.text == "Z") {
-                if e.modifiers.shift { redo(); } else { undo(); }
-                return accept;
-            }
-            if e.modifiers.control && (e.text == "y" || e.text == "Y") {
-                redo();
-                return accept;
-            }
-            if e.text == Key.F1 || e.text == "?" {
-                show-keys = true;
-                return accept;
-            }
-            if e.modifiers.control && (e.text == "i" || e.text == "I") {
-                ir-library();
-                return accept;
-            }
-            if e.modifiers.control && (e.text == "l" || e.text == "L") {
-                live-open = true;
-                return accept;
-            }
-            // chain by keyboard (Rig): ← → pick a block, Alt+← → move it, Enter bypasses it
-            if page == 0 && pedals.length > 0 && (e.text == Key.LeftArrow || e.text == Key.RightArrow) {
-                if e.modifiers.alt {
-                    if pedal-selected >= 0 && pedals[pedal-selected].movable {
-                        pedal-dropped(pedal-selected, e.text == Key.LeftArrow ? pedal-selected - 1 : pedal-selected + 2);
-                    }
-                } else {
-                    knob-sel = -1;
-                    pedal-clicked(Math.max(0, Math.min(pedals.length - 1, (pedal-selected < 0 ? (e.text == Key.RightArrow ? -1 : pedals.length) : pedal-selected) + (e.text == Key.LeftArrow ? -1 : 1))));
-                }
-                return accept;
-            }
-            if page == 0 && pedal-selected >= 0 && pedal-selected < pedals.length && !e.modifiers.control && !e.modifiers.alt
-                && (e.text == "1" || e.text == "2" || e.text == "3") {
-                if pedals[pedal-selected].knobs.length >= (e.text == "1" ? 1 : e.text == "2" ? 2 : 3) {
-                    knob-sel = e.text == "1" ? 0 : e.text == "2" ? 1 : 2;
-                }
-                return accept;
-            }
-            if page == 0 && knob-sel >= 0 && pedal-selected >= 0 && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
-                pedal-knob-step(pedal-selected, knob-sel, e.text == Key.UpArrow ? 1 : -1);
-                return accept;
-            }
-            if knob-sel >= 0 && e.text == Key.Escape {
-                knob-sel = -1;
-                return accept;
-            }
-            if page == 0 && (e.text == Key.Return) && pedal-selected >= 0 && pedal-selected < pedals.length && pedals[pedal-selected].has-sw {
-                pedal-toggled(pedal-selected);
-                return accept;
-            }
-            if e.text == " " {
-                transport();
-                return accept;
-            }
-            reject
-        }
-    }
-
     // ================================================= overlays
     // value lists (model, type, audio device, tuning…): centred over the window like the preset picker,
     // so the list never lands somewhere unrelated to what was clicked
@@ -1020,40 +1072,6 @@ export component MainWindow inherits Window {
         anchor-y: opt-y;
         closed => { show-options = false; opt-anchored = false; }
         picked(v) => { popup-picked(v); }
-    }
-
-    // settings: appearance and the PC engine's audio, one place
-    settings := PopupWindow {
-        x: root.width - 372px;
-        y: T.bar-h + 4px;
-        width: 360px;
-        height: 570px + (has-telemetry ? 34px : 0px) + (new-version != "" ? 34px : 0px);
-        close-policy: close-on-click-outside;
-        SettingsMenu {
-            ui-scale: ui-scale;
-            has-telemetry: has-telemetry;
-            telemetry: telemetry;
-            update-check: update-check;
-            new-version: new-version;
-            update-check-toggled(v) => { update-check-toggled(v); }
-            update-download => { settings.close(); update-download(); }
-            telemetry-picked(v) => { telemetry-picked(v); }
-            audio-input: audio-input;
-            audio-device: audio-device;
-            audio-buffer: audio-buffer;
-            audio-rate: audio-rate;
-            limiter: limiter;
-            audio-host: audio-host;
-            skin-picked(i) => { skin-picked(i); }
-            effect-names-picked(v) => { effect-names-picked(v); }
-            hints-toggled(v) => { hints-toggled(v); }
-            ui-scale-picked(z) => { ui-scale-picked(z); }
-            audio-device-request(inp) => { audio-device-request(inp); }
-            audio-buffer-picked(b) => { audio-buffer-picked(b); }
-            audio-rate-picked(r) => { audio-rate-picked(r); }
-            limiter-toggled(v) => { limiter-toggled(v); }
-            close-requested => { settings.close(); }
-        }
     }
 
     if show-picker: Picker {
@@ -1222,5 +1240,6 @@ export component MainWindow inherits Window {
         action: toast-action;
         error: toast-error;
         action-clicked => { toast-action-clicked(); }
+    }
     }
 }
