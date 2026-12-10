@@ -60,8 +60,8 @@ export component MainWindow inherits Window {
     // --- library
     in property <[NavItem]> nav;
     in property <string> nav-selected;
-in property <string> mod-key: "Ctrl";
-in property <string> alt-key: "Alt";
+    in property <string> mod-key: "Ctrl";
+    in property <string> alt-key: "Alt";
     /// number of user setlists (kind 2) in `nav`
     in property <int> set-count;
     in property <string> nav-title;
@@ -639,7 +639,7 @@ in property <string> alt-key: "Alt";
                         // the primary button always leads somewhere: with an empty library that is not the picker
                         Btn {
                             primary: true;
-                            text: lib-empty ? "Start from a starter rig" : "Browse presets  ·  Ctrl+K";
+                            text: lib-empty ? "Start from a starter rig" : "Browse presets  ·  " + mod-key + "+K";
                             clicked => { if lib-empty { page-picked(3); } else { show-picker = true; } }
                         }
                         Btn {
@@ -656,6 +656,7 @@ in property <string> alt-key: "Alt";
 
                         // ---------- tone header
                         RigHeader {
+                            mod-key: mod-key;
                             nav-title: nav-title;
                             selected-index: selected-index;
                             hw-mode: hw-mode;
@@ -1083,6 +1084,7 @@ in property <string> alt-key: "Alt";
         }
 
         if show-picker: Picker {
+            mod-key: mod-key;
             nav: nav;
             hw-mode: hw-mode;
             arrows-amp <=> root.arrows-amp;
