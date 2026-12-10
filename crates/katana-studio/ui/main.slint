@@ -60,6 +60,8 @@ export component MainWindow inherits Window {
     // --- library
     in property <[NavItem]> nav;
     in property <string> nav-selected;
+in property <string> mod-key: "Ctrl";
+in property <string> alt-key: "Alt";
     /// number of user setlists (kind 2) in `nav`
     in property <int> set-count;
     in property <string> nav-title;
@@ -1186,6 +1188,8 @@ export component MainWindow inherits Window {
         }
 
         if show-keys: KeysDialog {
+            mod-key: root.mod-key;
+            alt-key: root.alt-key;
             dismissed => {
                 show-keys = false;
                 keys.focus();

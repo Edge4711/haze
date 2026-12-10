@@ -28,6 +28,9 @@ fn ui_flows() {
     let ui = MainWindow::new().unwrap();
     crate::app::App::install(&ui, lib);
     assert!(!ui.get_has_selection(), "empty library: nothing loaded");
+    let (m, a) = if cfg!(target_os = "macos") { ("Cmd", "Option") } else { ("Ctrl", "Alt") };
+    assert_eq!(ui.get_mod_key(), m);
+    assert_eq!(ui.get_alt_key(), a);
 
     // ---- starter rigs land in the library and load on the rig
     ui.invoke_page_picked(3);
