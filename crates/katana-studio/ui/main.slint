@@ -790,6 +790,7 @@ export component MainWindow inherits Window {
 
                 // ============================================= page: Library
                 if page == 1: LibraryPage {
+                    focus-keys => { focus-keys(); }
                     vertical-stretch: 1;
                     nav-selected: nav-selected;
                     tones: tones;
@@ -818,6 +819,7 @@ export component MainWindow inherits Window {
 
                 // ============================================= page: Setlists (collections | numbered songs)
                 if page == 2: SetlistsPage {
+                    focus-keys => { focus-keys(); }
                     vertical-stretch: 1;
                     nav: nav;
                     nav-selected: nav-selected;
@@ -909,6 +911,7 @@ export component MainWindow inherits Window {
 
                 // ============================================= page: Practice
                 if page == 6: PracticePage {
+                    focus-keys => { focus-keys(); }
                     vertical-stretch: 1;
                     engine: !T.hw && audio-running;
                     loop-state: loop-state;
