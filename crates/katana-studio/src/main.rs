@@ -31,6 +31,7 @@ mod snapshot;
 mod eqcurve;
 mod pcfx;
 mod practice;
+mod reentry;
 mod history;
 mod irlib;
 mod t3k;
