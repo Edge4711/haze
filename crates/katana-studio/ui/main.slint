@@ -445,6 +445,12 @@ export component MainWindow inherits Window {
     changed show-t3k-key => { if !show-t3k-key && !modal-open { keys.focus(); } }
     changed show-keys => { if !show-keys && !modal-open { keys.focus(); } }
     changed live-open => { if !live-open && !modal-open { keys.focus(); } }
+    // Ctrl/Cmd+S: a focused name field commits in its own change handler when it loses the focus.
+    // The save runs one round of change handlers later, so it sees the committed name.
+    property <int> save-request;
+    property <int> save-now;
+    changed save-request => { save-now += 1; }
+    changed save-now => { if ed-dirty { save(); } }
 
     // settings: appearance and the PC engine's audio, one place
     settings := PopupWindow {
@@ -497,7 +503,9 @@ export component MainWindow inherits Window {
                 return accept;
             }
             if e.text == "s" || e.text == "S" {
-                if ed-dirty { save(); }
+                // a focused name field commits when it loses the focus: let it, then save
+                keys.focus();
+                save-request += 1;
                 return accept;
             }
             if e.text == "i" || e.text == "I" {

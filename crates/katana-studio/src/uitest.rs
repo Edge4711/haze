@@ -443,6 +443,38 @@ fn ui_flows() {
     assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after the page change took the focused field away");
     key(slint::platform::Key::Escape, false);
 
+    // a field that commits on focus loss commits before a shortcut acts
+    // (the preset name and the setlist title in the 1600×1000 test window)
+    let click = |x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        window.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
+        window.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
+    };
+    ui.invoke_revert();
+    ui.invoke_page_picked(0);
+    click(490.0, 95.0);
+    type_text("Q");
+    chord(slint::platform::Key::Control, "2");
+    assert!(ui.get_ed_name().contains('Q'), "the typed name survives Ctrl/Cmd+2: {}", ui.get_ed_name());
+    ui.invoke_revert();
+    ui.invoke_page_picked(0);
+    assert!(!ui.get_ed_dirty());
+    click(490.0, 95.0);
+    type_text("W");
+    chord(slint::platform::Key::Control, "s");
+    let saved = ui.get_ed_name().to_string();
+    assert!(saved.contains('W'), "Ctrl/Cmd+S takes the typed name: {saved}");
+    assert!(!ui.get_ed_dirty(), "and saves it");
+    assert!(Library::open(&root).unwrap().tones.iter().any(|t| t.name == saved), "the typed name is on disk");
+    ui.invoke_page_picked(2);
+    ui.invoke_nav_clicked(set.clone().into());
+    click(360.0, 140.0);
+    type_text("T");
+    chord(slint::platform::Key::Control, "1");
+    assert_eq!(ui.get_page(), 0, "Ctrl/Cmd+1 from the setlist title opens the rig");
+    let title = Library::open(&root).unwrap().setlists.into_iter().find(|s| s.id == set).unwrap().name;
+    assert!(title.contains('T'), "the typed setlist title survives the page change: {title}");
+
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);
 }
