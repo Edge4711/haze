@@ -483,6 +483,10 @@ fn ui_flows() {
     assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after page-picked took the focused field away");
     ui.set_show_picker(false);
 
+
+    // no UI callback in these flows may be lost to a busy app
+    assert_eq!(crate::reentry::dropped_callbacks(), 0, "a UI callback was dropped");
+
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);
 }
