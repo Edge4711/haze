@@ -431,6 +431,18 @@ fn ui_flows() {
     assert!(!ui.get_show_unsaved(), "Esc cancels the prompt that opened as the finder closed");
     ui.invoke_revert();
 
+    // a page change from a focused text field takes the field away: the shortcuts keep the keyboard
+    // (the preset name field in the 1600×1000 test window)
+    ui.invoke_page_picked(0);
+    let position = slint::LogicalPosition::new(490.0, 95.0);
+    window.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
+    window.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
+    chord(slint::platform::Key::Control, "2");
+    assert!((1..=3).contains(&ui.get_page()), "Ctrl/Cmd+2 from the name field changes the page");
+    chord(slint::platform::Key::Control, "k");
+    assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after the page change took the focused field away");
+    key(slint::platform::Key::Escape, false);
+
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);
 }

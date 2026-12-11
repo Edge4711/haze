@@ -384,6 +384,8 @@ export component MainWindow inherits Window {
     changed hw-mode => { if hw-mode && page == 5 { page-picked(0); } }
     public function open-area(a: int) {
         page-picked(a == 0 ? 0 : a == 1 ? lib-page : prac-page);
+        // the page change can take a focused text field away: keep the shortcuts working
+        keys.focus();
     }
     property <[SubItem]> sub-items: area == 0
         ? [{ text: "Chain", page: 0, tab: -1 }, { text: "PC FX", page: 5, tab: -1 }]
