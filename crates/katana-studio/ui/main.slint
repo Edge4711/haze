@@ -379,6 +379,8 @@ export component MainWindow inherits Window {
     changed page => {
         if page >= 1 && page <= 3 { lib-page = page; }
         if page == 4 || page == 6 || page == 7 { prac-page = page; }
+        // any page change (sub-nav, looper toggle) can destroy the focused text field: keep the shortcuts working
+        if !modal-open { keys.focus(); }
     }
     // PC FX only exists on the PC engine: leave its page when the engine goes
     changed hw-mode => { if hw-mode && page == 5 { page-picked(0); } }

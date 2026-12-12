@@ -475,6 +475,14 @@ fn ui_flows() {
     let title = Library::open(&root).unwrap().setlists.into_iter().find(|s| s.id == set).unwrap().name;
     assert!(title.contains('T'), "the typed setlist title survives the page change: {title}");
 
+    // a page change that does not go through open-area (sub-nav, looper toggle) also keeps the shortcuts
+    ui.invoke_page_picked(0);
+    click(490.0, 95.0);
+    ui.invoke_page_picked(6);
+    chord(slint::platform::Key::Control, "k");
+    assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after page-picked took the focused field away");
+    ui.set_show_picker(false);
+
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);
 }
