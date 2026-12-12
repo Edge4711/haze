@@ -4,8 +4,16 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # docs-only changes build nothing (filters do not apply to tag pushes)
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
+
+# a new push to a PR cancels the build still running for it; main and tags always finish
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -73,6 +81,10 @@ jobs:
 
   macos:
     runs-on: macos-15
+    env:
+      # PRs: native build + smoke test only. The slow part (tests, both targets, universal app,
+      # package) runs on main and on tags, where it gates the release.
+      FULL: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -80,14 +92,20 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Test
+        if: env.FULL == 'true'
         run: cargo test --release --workspace --locked
       - name: Build Haze.app (universal, ad-hoc signed)
+        if: env.FULL == 'true'
         run: packaging/macos/make-app.sh --universal
+      - name: Build Haze.app (native, ad-hoc signed)
+        if: env.FULL != 'true'
+        run: packaging/macos/make-app.sh
       - name: Smoke test
         run: |
           target/Haze.app/Contents/MacOS/haze --png shot-macos.png --size 1280x800
           test -s shot-macos.png
       - name: Package
+        if: env.FULL == 'true'
         run: |
           d=haze-macos-universal
           mkdir "$d"
@@ -95,6 +113,7 @@ jobs:
           cp packaging/macos/README.txt LICENSE "$d"/
           ditto -c -k --keepParent "$d" "$d.zip"
       - uses: actions/upload-artifact@v4
+        if: env.FULL == 'true'
         with:
           name: haze-macos-universal
           path: |
