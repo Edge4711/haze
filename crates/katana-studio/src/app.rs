@@ -3643,9 +3643,7 @@ fn with_app(f: impl FnOnce(&mut App)) {
     let app = APP.with(|a| a.borrow().clone());
     if let Some(app) = app {
         // never re-enter: UI callbacks are delivered from the event loop, not from setters
-        if let Ok(mut a) = app.try_borrow_mut() {
-            f(&mut a);
-        }
+        crate::reentry::run_exclusive(&app, f);
     }
 }
 
