@@ -1,13 +1,11 @@
 //! Effects only the PC engine has, after the patch's own chain: harmonizer in key, rhythmic
 //! effects locked to the practice tempo, shimmer reverb, freeze, lo-fi and tape stop.
 //!
-//! All buffers are allocated in `new` (about 3.5 MB at 48 kHz); a block that is off costs
-//! nothing but its branch, apart from tape stop's two rings, which always record so a stop
-//! can wind down what was just played.
+//! Buffers are allocated in `new`. Freeze, pitch, wow and tape stop keep recording in bypass.
 
 use std::f32::consts::{PI, TAU};
 
-use crate::filters::{flush, Biquad, DelayLine, Fade};
+use crate::filters::{flush, Biquad, DelayLine, Fade, Smooth};
 use crate::fx::Verb;
 use crate::fxunit::{FxUnit, Voice};
 use crate::params::{Params, P};
@@ -95,7 +93,20 @@ pub struct PcFx {
     harm: FxUnit,
     // rhythm
     rhy_dl: DelayLine,
-    beat: f32,
+    beat: f64,
+    recorded: usize,
+    rhy_mode: i32,
+    tap_time: f32,
+    next_time: f32,
+    tap_blend: Fade,
+    rhy_mix: Smooth,
+    rhy_amt: Smooth,
+    shim_mix: Smooth,
+    shim_amt: Smooth,
+    frz_mix: Smooth,
+    lofi_mix: Smooth,
+    wow: Smooth,
+    hiss: Smooth,
     gate: f32,
     // shimmer
     verb: Verb,
@@ -109,7 +120,6 @@ pub struct PcFx {
     frz_env: f32,
     grain_ph: [f32; GRAINS],
     grain_at: [f32; GRAINS],
-    grain_pos: [f32; GRAINS],
     rng: u32,
     // lo-fi
     hold: (f32, f32),
@@ -123,7 +133,7 @@ pub struct PcFx {
     stop_t: f32,
     stop_d: f32,
     stop_env: f32,
-    stop_silent: bool,
+    stop_mix: f32,
     /// bypass crossfades of the harmonizer, rhythm and lo-fi
     f_harm: Fade,
     f_rhy: Fade,
@@ -142,7 +152,21 @@ impl PcFx {
         PcFx {
             fs,
             harm: FxUnit::new(fs),
-            rhy_dl: DelayLine::new((5.0 * fs) as usize),
+            // Three quarter notes at 30 BPM, plus interpolation neighbours.
+            rhy_dl: DelayLine::new((6.0 * fs) as usize + 4),
+            recorded: 0,
+            rhy_mode: 0,
+            tap_time: 0.0,
+            next_time: 0.0,
+            tap_blend: Fade::new(fs, true),
+            rhy_mix: Smooth::new(0.0, 8.0, fs),
+            rhy_amt: Smooth::new(0.0, 8.0, fs),
+            shim_mix: Smooth::new(0.0, 8.0, fs),
+            shim_amt: Smooth::new(0.0, 8.0, fs),
+            frz_mix: Smooth::new(0.0, 8.0, fs),
+            lofi_mix: Smooth::new(0.0, 8.0, fs),
+            wow: Smooth::new(0.0, 30.0, fs),
+            hiss: Smooth::new(0.0, 8.0, fs),
             beat: 0.0,
             gate: 1.0,
             verb,
@@ -154,8 +178,7 @@ impl PcFx {
             frozen: false,
             frz_env: 0.0,
             grain_ph: [0.0, 0.25, 0.5, 0.75],
-            grain_at: [0.3, 0.6, 0.9, 1.2],
-            grain_pos: [0.0; GRAINS],
+            grain_at: [0.0; GRAINS],
             rng: 0x9E37_79B9,
             hold: (0.0, 0.0),
             hold_acc: 1.0,
@@ -167,7 +190,7 @@ impl PcFx {
             stop_t: 0.0,
             stop_d: 0.0,
             stop_env: 1.0,
-            stop_silent: false,
+            stop_mix: 0.0,
             f_harm: Fade::new(fs, false),
             f_rhy: Fade::new(fs, false),
             f_lofi: Fade::new(fs, false),
@@ -183,6 +206,10 @@ impl PcFx {
         self.frz_dl.clear();
         self.frozen = false;
         self.frz_env = 0.0;
+        self.wow_dl.0.clear();
+        self.wow_dl.1.clear();
+        self.tape.iter_mut().for_each(Biquad::reset);
+        self.hold = (0.0, 0.0);
         self.stop_dl.0.clear();
         self.stop_dl.1.clear();
     }
@@ -223,12 +250,26 @@ impl PcFx {
     #[inline]
     pub fn stereo(&mut self, mut l: f32, mut r: f32, v: &PcVals) -> (f32, f32) {
         let fs = self.fs;
+        let mut v = *v;
         if self.f_rhy.live(v.rhy) {
-            let f = self.f_rhy.next(v.rhy);
-            let (a, b) = self.rhythm(l, r, v);
+            if self.f_rhy.v == 0.0 {
+                self.rhy_mode = v.rhy_mode;
+                self.rhy_mix.v = v.rhy_mix;
+                self.rhy_amt.v = v.rhy_amt;
+            }
+            v.rhy_mix = self.rhy_mix.next(v.rhy_mix);
+            v.rhy_amt = self.rhy_amt.next(v.rhy_amt);
+            // Pass through dry when changing algorithms, including mid-fade.
+            let f = self.f_rhy.next(v.rhy && v.rhy_mode == self.rhy_mode);
+            v.rhy_mode = self.rhy_mode;
+            let (a, b) = self.rhythm(l, r, &v);
             (l, r) = (l + (a - l) * f, r + (b - r) * f);
+        } else {
+            self.recorded = 0;
         }
         if v.shim || self.shim_env > 1e-4 {
+            v.shim_mix = self.shim_mix.next(v.shim_mix);
+            v.shim_amt = self.shim_amt.next(v.shim_amt);
             // the tail keeps ringing after the switch, like a pedal with trails
             let k = 1.0 / (0.02 * fs);
             self.shim_env = if v.shim { (self.shim_env + k).min(1.0) } else { self.shim_env * (1.0 - 1.0 / (3.0 * fs)) };
@@ -243,13 +284,21 @@ impl PcFx {
             r += wr * g;
         }
         if v.frz || self.frz_env > 0.0 {
-            (l, r) = self.freeze(l, r, v);
+            (l, r) = self.freeze(l, r, &v);
         } else {
             self.frz_dl.push(0.5 * (l + r));
         }
         if self.f_lofi.live(v.lofi) {
+            if self.f_lofi.v == 0.0 {
+                self.lofi_mix.v = v.lofi_mix;
+                self.wow.v = v.wow;
+                self.hiss.v = v.hiss;
+            }
+            v.lofi_mix = self.lofi_mix.next(v.lofi_mix);
+            v.wow = self.wow.next(v.wow);
+            v.hiss = self.hiss.next(v.hiss);
             let f = self.f_lofi.next(v.lofi);
-            let (a, b) = self.lofi(l, r, v);
+            let (a, b) = self.lofi(l, r, &v);
             (l, r) = (l + (a - l) * f, r + (b - r) * f);
         } else {
             // keep the wow lines and the sample-and-hold current for the next switch-on
@@ -257,21 +306,48 @@ impl PcFx {
             self.wow_dl.1.push(r);
             self.hold = (l, r);
         }
-        self.tape_stop(l, r, v)
+        self.tape_stop(l, r, &v)
     }
 
     fn rhythm(&mut self, l: f32, r: f32, v: &PcVals) -> (f32, f32) {
         let fs = self.fs;
-        self.beat += v.bpm / 60.0 / fs;
-        if self.beat >= 64.0 {
-            self.beat -= 64.0;
+        self.beat += v.bpm as f64 / (60.0 * fs as f64);
+        if self.beat >= 60.0 {
+            self.beat -= 60.0;
         }
-        let ph = (self.beat / v.rhy_beats).fract();
+        let ph = (self.beat / v.rhy_beats as f64).fract() as f32;
+        if v.rhy_mode != 0 {
+            self.recorded = 0;
+        }
         match v.rhy_mode {
             0 => {
                 // three taps: one division left, two right, three centre; the last feeds back
                 let t = v.rhy_beats * 60.0 / v.bpm * fs;
-                let (a, b, c) = (self.rhy_dl.read(t - 1.0), self.rhy_dl.read(2.0 * t - 1.0), self.rhy_dl.read(3.0 * t - 1.0));
+                // Crossfade fixed taps instead of jumping or bending the note.
+                // Finish a running transition before accepting another tempo.
+                if self.recorded == 0 {
+                    // Cubic interpolation also reads two older samples.
+                    self.rhy_dl.push(0.0);
+                    self.rhy_dl.push(0.0);
+                    self.tap_time = t;
+                    self.next_time = t;
+                    self.tap_blend.v = 1.0;
+                } else if self.tap_blend.v == 1.0 && t != self.next_time {
+                    self.tap_time = self.next_time;
+                    self.next_time = t;
+                    self.tap_blend.v = 0.0;
+                }
+                let f = self.tap_blend.next(true);
+                let read = |d: f32| {
+                    // Ignore history from a previous activation without clearing
+                    // six seconds of audio in a single callback.
+                    if d > self.recorded as f32 { 0.0 } else { self.rhy_dl.read(d - 1.0) }
+                };
+                let [a, b, c] = [1.0, 2.0, 3.0].map(|n| {
+                    let y = read(n * self.next_time);
+                    if f == 1.0 { y } else { y * f + read(n * self.tap_time) * (1.0 - f) }
+                });
+                self.recorded = self.recorded.saturating_add(1);
                 self.rhy_dl.push(flush(0.5 * (l + r) + c * v.rhy_amt * 0.75));
                 (l + v.rhy_mix * (a * 0.85 + c * 0.4), r + v.rhy_mix * (b * 0.7 + c * 0.4))
             }
@@ -295,6 +371,9 @@ impl PcFx {
         let fs = self.fs;
         if v.frz && !self.frozen {
             self.frozen = true;
+            self.grain_ph = [0.0, 0.25, 0.5, 0.75];
+            self.grain_at = [0.55 * fs, 0.65 * fs, 0.75 * fs, 0.85 * fs];
+            self.frz_mix.v = v.frz_mix;
         }
         if self.frozen {
             self.frz_env = if v.frz { (self.frz_env + 1.0 / (0.35 * fs)).min(1.0) } else { self.frz_env - 1.0 / (1.5 * fs) };
@@ -308,20 +387,27 @@ impl PcFx {
         }
         // four Hann grains a quarter apart, each from a random spot of the last second,
         // detuned by a few cents so the pad breathes instead of buzzing
-        let glen = (0.12 + 0.38 * v.frz_tex) * fs;
-        let span = 0.95 * fs - glen;
+        let glen = (0.12 + 0.38 * v.frz_tex.clamp(0.0, 1.0)) * fs;
+        // Texture changes the window speed. Keep each read head on its
+        // trajectory until its Hann weight reaches zero. Even a grain stretched
+        // to the maximum length must finish inside the recorded history.
         const DETUNE: [f32; GRAINS] = [1.0, 1.0019, 0.9981, 1.0007];
+        let mut step = 1.0 / glen;
+        for g in 0..GRAINS {
+            if self.grain_at[g] < 0.51 * fs {
+                step = step.max((1.0 - self.grain_ph[g]) * DETUNE[g] / (self.grain_at[g] - 4.0).max(1.0));
+            }
+        }
         let (mut gl, mut gr) = (0.0, 0.0);
         for g in 0..GRAINS {
-            self.grain_ph[g] += 1.0 / glen;
+            self.grain_ph[g] += step;
             if self.grain_ph[g] >= 1.0 {
                 self.grain_ph[g] -= 1.0;
-                self.grain_at[g] = 0.03 * fs + self.rand() * span;
-                self.grain_pos[g] = 0.0;
+                self.grain_at[g] = glen + 0.03 * fs + self.rand() * (0.95 * fs - glen);
             }
-            self.grain_pos[g] += DETUNE[g];
+            self.grain_at[g] -= DETUNE[g];
             let w = (PI * self.grain_ph[g]).sin();
-            let s = self.frz_dl.read(self.grain_at[g] + glen - self.grain_pos[g]) * w * w;
+            let s = self.frz_dl.read(self.grain_at[g]) * w * w;
             if g % 2 == 0 {
                 gl += s * 0.8;
                 gr += s * 0.2;
@@ -330,13 +416,13 @@ impl PcFx {
                 gr += s * 0.8;
             }
         }
-        let k = v.frz_mix * self.frz_env * 0.9;
+        let k = self.frz_mix.next(v.frz_mix) * self.frz_env * 0.9;
         (l + gl * k, r + gr * k)
     }
 
     fn lofi(&mut self, l: f32, r: f32, v: &PcVals) -> (f32, f32) {
         let fs = self.fs;
-        self.hold_acc += v.rate / fs;
+        self.hold_acc += (v.rate / fs).min(1.0);
         if self.hold_acc >= 1.0 {
             self.hold_acc -= 1.0;
             self.hold = (l, r);
@@ -365,34 +451,37 @@ impl PcFx {
         let fs = self.fs;
         self.stop_dl.0.push(l);
         self.stop_dl.1.push(r);
+        let step = 1.0 / (0.025 * fs);
         if v.stop {
-            // speed falls on a curve, so the pitch dives faster at the end, like a real reel
-            self.stop_t = (self.stop_t + 1.0 / (v.stop_time * fs)).min(1.0);
-            let speed = (1.0 - self.stop_t).powf(1.6);
-            self.stop_d = (self.stop_d + 1.0 - speed).min(STOP_LEN * fs - 4.0);
-            self.stop_env = if self.stop_t >= 1.0 { (self.stop_env - 1.0 / (0.01 * fs)).max(0.0) } else { 1.0 };
-            let g = self.stop_env;
-            (self.stop_dl.0.read(self.stop_d) * g, self.stop_dl.1.read(self.stop_d) * g)
-        } else if self.stop_d > 0.0 {
-            // back to the live signal over 25 ms: crossfaded from a tape still moving, faded
-            // in from the silence of one that had stopped (its last sample would be a step)
-            if self.stop_t >= 1.0 {
-                self.stop_t = 0.0;
-                self.stop_env = 1.0;
-                self.stop_silent = true;
+            // At the first sample both heads coincide. A retrigger during
+            // release reverses the crossfade without jumping to the tape.
+            self.stop_mix = if self.stop_mix == 0.0 { 1.0 } else { (self.stop_mix + step).min(1.0) };
+        } else {
+            if self.stop_mix == 0.0 {
+                return (l, r);
             }
-            self.stop_env = (self.stop_env - 1.0 / (0.025 * fs)).max(0.0);
-            let k = self.stop_env;
-            let held = if self.stop_silent { (0.0, 0.0) } else { (self.stop_dl.0.read(self.stop_d), self.stop_dl.1.read(self.stop_d)) };
-            if k <= 0.0 {
+            self.stop_mix = (self.stop_mix - step).max(0.0);
+            if self.stop_mix == 0.0 {
                 self.stop_d = 0.0;
                 self.stop_t = 0.0;
                 self.stop_env = 1.0;
-                self.stop_silent = false;
+                return (l, r);
             }
-            (held.0 * k + l * (1.0 - k), held.1 * k + r * (1.0 - k))
-        } else {
-            (l, r)
         }
+        // Keep winding down through release, even when released during the
+        // final 10 ms fade to silence. The live crossfade is independent.
+        let mut tape = (0.0, 0.0);
+        if self.stop_env > 0.0 {
+            self.stop_t = (self.stop_t + 1.0 / (v.stop_time * fs)).min(1.0);
+            let speed = (1.0 - self.stop_t).powf(1.6);
+            self.stop_d += 1.0 - speed;
+            if self.stop_t >= 1.0 {
+                self.stop_env = (self.stop_env - 1.0 / (0.01 * fs)).max(0.0);
+            }
+            tape = (self.stop_dl.0.read(self.stop_d), self.stop_dl.1.read(self.stop_d));
+        }
+        let wet = self.stop_env * self.stop_mix;
+        let dry = 1.0 - self.stop_mix;
+        (tape.0 * wet + l * dry, tape.1 * wet + r * dry)
     }
 }

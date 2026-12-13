@@ -119,6 +119,8 @@ fn process_never_allocates() {
         params.set(P::DrumPattern, ((i / 13) % 8) as f32);
         params.set(P::TimeSig, ((i / 29) % 3) as f32);
         params.set(P::TrainerOn, ((i / 50) % 2) as f32);
+        params.set(P::CabIr, ((i / 2) % 4) as f32);
+        params.set(P::PitchMidi, if i < 200 { 57.0 } else { -1.0 });
         // walk every model / type while armed
         params.set(P::DriveModel, (i % 6) as f32);
         params.set(P::AmpVoicing, (i % 7) as f32);

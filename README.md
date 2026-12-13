@@ -117,6 +117,7 @@ press Space to run a DI file through it at 2 in the morning without waking anyon
 
 - drums: 15 grooves (rock, funk, shuffle, metal, disco, punk, blues 12/8, reggae, hip-hop, bossa,
   train and more) plus 4 user grooves on a 16-step grid; copy a preset into a user slot and edit it
+- Haze Acoustic: eight sampled instruments with five velocity layers each and overlapping tails
 - kit: tune, decay, humanize, swing, fill frequency, and a level per voice group (kick, snare, hats,
   cymbals, toms, click)
 - looper: record, overdub, undo; waits for the bar line or counts in
@@ -314,7 +315,7 @@ the model: each one has the command that produced it.
 <sub>Haze is not affiliated with BOSS or Roland. BOSS, KATANA and BOSS Tone Studio are trademarks of
 Roland Corporation, named here only to describe what the program works with.</sub>
 
-[MIT](LICENSE)
+[MIT](LICENSE) for code. Haze Acoustic uses 40 recordings from AVL-Drumkits Black Pearl by Glen MacArthur under [CC BY-SA 3.0 with a music exception](crates/haze-dsp/kit/LICENSE.txt).
 
 [Slint]: https://slint.dev
 [cpal]: https://github.com/RustAudio/cpal

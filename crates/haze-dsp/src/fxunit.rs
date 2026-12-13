@@ -8,7 +8,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use crate::filters::{db, flush, Biquad, DelayLine};
+use crate::filters::{db, flush, Biquad, DelayLine, Smooth};
 
 /// Kinds of an effect unit, with their values:
 /// - 1 Wah: V0 mode (0 touch, 1 auto, 2 pedal), V1 frequency 0..1, V2 peak 0..1,
@@ -27,6 +27,55 @@ use crate::filters::{db, flush, Biquad, DelayLine};
 ///   V4 step length 0..1.
 /// - 8 Body: V0 low dB, V1 body (250 Hz) dB, V2 top dB, V3 level, V4 mid scoop dB.
 pub const FX_KINDS: [&str; 9] = ["Off", "Wah", "Pitch", "Slow gear", "Vibrato", "Ring mod", "Humanizer", "Slicer", "Body"];
+
+/// Without a tuner lock, look for two similar pieces of waveform about half
+/// a grain apart. Test one lag per sample so the callback has no search spike.
+#[derive(Default)]
+struct GrainMatch {
+    offset: usize,
+    best: f32,
+    lag: usize,
+    target: f32,
+}
+
+impl GrainMatch {
+    fn error(dl: &DelayLine, age: usize, lag: usize, stride: usize) -> f32 {
+        let (mut diff, mut power) = (0.0, 0.0);
+        for i in 0..64 {
+            let at = age + i * stride;
+            let (a, b) = (dl.tap(at), dl.tap(at + lag));
+            diff += (a - b) * (a - b);
+            power += a * a + b * b;
+        }
+        if power > 1e-8 { diff / power } else { 1.0 }
+    }
+
+    fn update(&mut self, dl: &DelayLine, fs: f32) {
+        let center = 0.0225 * fs;
+        let radius = (0.008 * fs) as usize;
+        let stride = (0.0002 * fs).round().max(1.0) as usize;
+        // Age the reference along with the write head throughout this scan.
+        let lag = center.round() as usize + self.offset - radius;
+        let error = Self::error(dl, self.offset, lag, stride);
+        // Prefer the nearest match when several periods fit equally well.
+        let score = error + 0.01 * ((lag as f32 - center) / center).abs();
+        if self.offset == 0 || score < self.best {
+            self.best = score;
+            self.lag = lag;
+        }
+        if self.offset == 2 * radius {
+            if self.best < 0.05 && self.lag > 0 {
+                let [a, b, c] = [self.lag - 1, self.lag, self.lag + 1]
+                    .map(|d| Self::error(dl, self.offset, d, stride));
+                let frac = (0.5 * (a - c) / (a + c - 2.0 * b).max(1e-12)).clamp(-0.5, 0.5);
+                self.target = 2.0 * (self.lag as f32 + frac);
+            }
+            self.offset = 0;
+        } else {
+            self.offset += 1;
+        }
+    }
+}
 
 /// One read head pair of a granular pitch shifter: two taps sweeping a window half a cycle
 /// apart, crossfaded with sin² so their sum stays at unity.
@@ -138,9 +187,11 @@ pub struct FxUnit {
     tick_n: u32,
     gain: f32,
     armed: bool,
+    pitch_levels: [Smooth; 3],
     shift1: f32,
     shift2: f32,
     note: f32,
+    grain: GrainMatch,
     /// pitch shifter window, gliding to twice a multiple of the played note's period
     win: f32,
     eq: [Biquad; 4],
@@ -171,9 +222,11 @@ impl FxUnit {
             tick_n: 0,
             gain: 0.0,
             armed: true,
+            pitch_levels: [Smooth::new(0.0, 6.0, fs); 3],
             shift1: 0.0,
             shift2: 0.0,
             note: -1.0,
+            grain: GrainMatch::default(),
             win: 0.045 * fs,
             eq: [Biquad::new(); 4],
             eq_key: [f32::NAN; 5],
@@ -192,6 +245,12 @@ impl FxUnit {
     /// Everything but the delay line, which always holds the recent input (see `feed`).
     fn reset_state(&mut self) {
         self.fb = 0.0;
+        self.armed = true;
+        self.slice = 0.0;
+        self.wah_pos = f32::NAN;
+        self.tick_n = 0;
+        self.note = -1.0;
+        self.grain = GrainMatch::default();
         self.env = 0.0;
         self.gain = 0.0;
         self.svf = Svf::default();
@@ -205,6 +264,7 @@ impl FxUnit {
     #[inline]
     pub fn feed(&mut self, x: f32) {
         self.dl.push(x);
+        self.fb = 0.0;
     }
 
     /// One sample. `v` = the slot's values, `midi` = the played note (−1 none).
@@ -263,7 +323,14 @@ impl FxUnit {
             }
             2 => {
                 let pre = v[6] * 0.001 * fs;
-                self.dl.push(x + self.fb * v[5] * 0.9);
+                let [a_gain, b_gain, dry] = std::array::from_fn(|i| {
+                    let target = v[[1, 3, 4][i]];
+                    if n == 0 {
+                        self.pitch_levels[i].v = target;
+                    }
+                    self.pitch_levels[i].next(target)
+                });
+                self.dl.push(x + self.fb * v[5].clamp(0.0, 1.0) * 0.9);
                 if midi >= 0.0 {
                     self.note = midi;
                 }
@@ -281,20 +348,26 @@ impl FxUnit {
                 // ~45 ms grains. With the note known, the two heads sit a whole number of its
                 // periods apart, so their crossfade adds two copies in phase instead of combing:
                 // the junk around a held note drops from −25 to about −65 dB
-                let want = if self.note >= 0.0 {
-                    let period = fs / (440.0 * 2f32.powf((self.note - 69.0) / 12.0));
-                    2.0 * period * (0.045 * fs / (2.0 * period)).round().max(1.0)
+                if midi < 0.0 {
+                    self.grain.update(&self.dl, fs);
                 } else {
-                    0.045 * fs
-                };
+                    self.grain.offset = 0;
+                }
                 if n % 16 == 0 {
+                    if midi >= 0.0 {
+                        let period = fs / (440.0 * 2f32.powf((midi - 69.0) / 12.0));
+                        self.grain.target = 2.0 * period * (0.045 * fs / (2.0 * period)).round().max(1.0);
+                    }
+                    let want = if self.grain.target > 0.0 { self.grain.target } else { 0.045 * fs };
                     self.win += (want - self.win) * (16.0 / (0.05 * fs));
                 }
                 let win = self.win;
-                let a = if v[1] > 0.0 { self.v1.tick(&self.dl, 2f32.powf(self.shift1 / 12.0), win, pre) * v[1] } else { 0.0 };
-                let b = if v[3] > 0.0 { self.v2.tick(&self.dl, 2f32.powf(self.shift2 / 12.0), win, pre) * v[3] } else { 0.0 };
-                self.fb = flush(a + b);
-                x * v[4] + a + b
+                let a = if a_gain > 1e-6 { self.v1.tick(&self.dl, 2f32.powf(self.shift1 / 12.0), win, pre) * a_gain } else { 0.0 };
+                let b = if b_gain > 1e-6 { self.v2.tick(&self.dl, 2f32.powf(self.shift2 / 12.0), win, pre) * b_gain } else { 0.0 };
+                // Coherent voices can add 6 dB. Bound the return gain while
+                // preserving the requested levels in the audible mix.
+                self.fb = flush((a + b) / (a_gain + b_gain).max(1.0));
+                x * dry + a + b
             }
             3 => {
                 // a pick attack above the threshold re-arms a fade-in over the rise time

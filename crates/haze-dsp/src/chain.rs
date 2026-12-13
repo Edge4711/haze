@@ -6,7 +6,7 @@ use crate::blocks::{Amp, Drive, Gate, HumFilter, Limiter, Modulation, Trim, TRIM
 use crate::fx::{Comp, Echo, EqSlot, Verb};
 use crate::fxunit::FxUnit;
 use crate::pcfx::{PcFx, PcVals};
-use crate::conv::{builtin_cab, Convolver, IrSpectrum, CABS};
+use crate::conv::{Cabinet, IrSpectrum};
 use crate::nam::NamAmp;
 use crate::filters::{db, Fade, NoDenormals, Smooth};
 use crate::params::{EqKey, Meters, Params, EQ_SLOTS, FX_SLOTS, P};
@@ -73,8 +73,7 @@ pub struct Chain {
     amp: Amp,
     /// NAM capture played in place of `amp` while `P::NamOn` (nam.rs)
     nam: Option<Box<NamAmp>>,
-    /// one convolver per IR slot, so switching cabinets never rebuilds spectra
-    cabs: [Convolver; 4],
+    cabinet: Cabinet,
     comp: Comp,
     eqs: [EqSlot; EQ_SLOTS],
     /// the MOD and FX slots' wah / pitch / slicer / ... types
@@ -114,7 +113,7 @@ pub struct Chain {
     /// mix / direct
     knobs: [Smooth; KNOBS],
     /// delay, delay 2, reverb still ringing after being switched off (trails)
-    ring: [bool; 3],
+    ring: [usize; 3],
     /// start-up fade-in (0..1): filters, cab and amp settle without a click on engine start
     fade: f32,
     fade_step: f32,
@@ -144,7 +143,7 @@ const K_D1: usize = 10; // mix, direct
 const K_D2: usize = 12;
 const K_RV: usize = 14;
 const KNOBS: usize = 16;
-/// a trail below this peak (≈ −100 dBFS) is over: the block stops running
+/// A peak above −100 dBFS restarts the silence countdown.
 const TAIL_END: f32 = 1e-5;
 
 pub struct ChainHandles {
@@ -157,7 +156,6 @@ impl Chain {
     pub fn new(fs: f32, params: Arc<Params>, meters: Arc<Meters>, tuner: Option<rtrb::Producer<f32>>) -> (Chain, ChainHandles) {
         let (cmd_tx, cmd_rx) = rtrb::RingBuffer::new(16);
         let (trash_tx, trash_rx) = rtrb::RingBuffer::new(16);
-        let cab = |i: usize| Convolver::new(Box::new(IrSpectrum::new(&builtin_cab(i.min(2), fs), CABS[i.min(2)])));
         // smoothers start at the current settings: starting at 0 dB and gliding down to the
         // real output gain blasted the first 20 ms at full level on every engine start
         let (in_g, out_g) = (db(params.get(P::InputGainDb)), db(params.get(P::OutGainDb)));
@@ -177,7 +175,7 @@ impl Chain {
             drive: Drive::new(fs),
             amp: Amp::new(fs),
             nam: None,
-            cabs: [cab(0), cab(1), cab(2), cab(2)],
+            cabinet: Cabinet::new(fs, (params.get(P::CabIr) as usize).min(3)),
             comp: Comp::new(fs),
             eqs: std::array::from_fn(|_| EqSlot::new(fs)),
             units: std::array::from_fn(|_| FxUnit::new(fs)),
@@ -227,7 +225,7 @@ impl Chain {
                 ];
                 std::array::from_fn(|i| Smooth::new(params.get(at[i]), 20.0, fs))
             },
-            ring: [false; 3],
+            ring: [0; 3],
             fade: 0.0,
             fade_step: 1.0 / (0.03 * fs),
         };
@@ -238,7 +236,7 @@ impl Chain {
         while let Ok(c) = self.cmds.pop() {
             match c {
                 Cmd::SetIr(slot, ir) => {
-                    let old = self.cabs[slot.min(3)].swap_ir(ir);
+                    let old = self.cabinet.replace(slot.min(3), ir);
                     // ring full: keep it rather than free here (leaks one IR at worst)
                     if let Err(rtrb::PushError::Full(t)) = self.trash.push(Trash::Ir(old)) {
                         std::mem::forget(t);
@@ -476,12 +474,13 @@ impl Chain {
         let (rpre, rwet0, rdir0) = (p.get(P::ReverbPreMs), p.get(P::ReverbMix), p.get(P::ReverbDirect));
         let rev_on = p.on(P::ReverbOn);
         // delay / reverb keep running after they are switched off until their tail has died
-        let run_d1 = delay_on || self.ring[0] || self.fades.delay.v > 0.0;
-        let run_d2 = delay2_on || self.ring[1] || self.fades.delay2.v > 0.0;
-        let run_rv = rev_on || self.ring[2] || self.fades.reverb.v > 0.0;
+        let run_d1 = delay_on || self.ring[0] > 0 || self.fades.delay.v > 0.0;
+        let run_d2 = delay2_on || self.ring[1] > 0 || self.fades.delay2.v > 0.0;
+        let run_rv = rev_on || self.ring[2] > 0 || self.fades.reverb.v > 0.0;
         let run_gate = self.fades.gate.live(gate_on);
         let run_drive = self.fades.drive.live(drive_on);
         let run_cab = self.fades.cab.live(cab_on);
+        self.cabinet.select(cab, run_cab);
         let run_mod = self.fades.modu.live(mod_on);
         // knob targets; a block that is not running jumps straight to them
         let targets = [da, dt, dl, tone[0], tone[1], tone[2], tone[3], tone[4], md, mm, d1.2, d1.3, d2.2, d2.3, rwet0, rdir0];
@@ -601,9 +600,10 @@ impl Chain {
                 Some(n) => n.tick(x * (4.0 * ag - 2.0).exp2()) * n.trim * (4.0 * mg * mg),
                 None => self.amp.tick(x, voicing, ag, bass, mid, treble, pres, res, mg, sag),
             };
+            let speaker = self.cabinet.tick(x);
             if run_cab {
                 self.fades.cab.next(cab_on);
-                x = self.fades.cab.mix(x, self.cabs[cab].tick(x));
+                x = self.fades.cab.mix(x, speaker);
             }
             // after the amp the signal runs ~20 dB above the guitar level the compressor and
             // the envelope-driven units (touch wah, slow gear, humanizer) are calibrated for:
@@ -727,8 +727,20 @@ impl Chain {
             out_l[i] = l.clamp(-1.0, 1.0);
             out_r[i] = r.clamp(-1.0, 1.0);
         }
-        for (ring, (on, pk)) in self.ring.iter_mut().zip([(delay_on, d1_peak), (delay2_on, d2_peak), (rev_on, rv_peak)]) {
-            *ring = on || pk > TAIL_END;
+        // A quiet buffer can fall between repeats. Drain the longest possible read
+        // (reverse reads twice 2 s), even if the user changes time/type during decay.
+        // Reverb has up to 500 ms pre-delay plus the diffusers and tank.
+        let tails = [
+            (delay_on, d1_peak, 4.1),
+            (delay2_on, d2_peak, 4.1),
+            (rev_on, rv_peak, 0.8),
+        ];
+        for (ring, (on, pk, seconds)) in self.ring.iter_mut().zip(tails) {
+            *ring = if on || pk > TAIL_END {
+                (seconds * self.fs) as usize
+            } else {
+                ring.saturating_sub(out_l.len())
+            };
         }
         self.meters.loop_state.store(self.looper.state as u32, Ordering::Relaxed);
         self.meters.loop_pos.store(self.looper.pos as u32, Ordering::Relaxed);

@@ -42,9 +42,13 @@ impl IrSpectrum {
 }
 
 pub struct Convolver {
+    ir: Box<IrSpectrum>,
+    history: History,
+}
+
+struct History {
     fwd: Arc<dyn RealToComplex<f32>>,
     inv: Arc<dyn ComplexToReal<f32>>,
-    ir: Box<IrSpectrum>,
     /// frequency-domain delay line of input frames
     fdl: Vec<Complex<f32>>,
     fdl_pos: usize,
@@ -61,15 +65,38 @@ pub struct Convolver {
 
 impl Convolver {
     pub fn new(ir: Box<IrSpectrum>) -> Self {
+        Self { ir, history: History::new() }
+    }
+
+    /// Swap the IR; returns the old one so the caller can drop it off the audio thread.
+    pub fn swap_ir(&mut self, ir: Box<IrSpectrum>) -> Box<IrSpectrum> {
+        std::mem::replace(&mut self.ir, ir)
+    }
+
+    pub fn ir_name(&self) -> &str {
+        &self.ir.name
+    }
+
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let y = self.history.push(x);
+        if self.history.n == 0 {
+            self.history.render(&self.ir);
+        }
+        y
+    }
+}
+
+impl History {
+    fn new() -> Self {
         let mut planner = RealFftPlanner::<f32>::new();
         let fwd = planner.plan_fft_forward(N);
         let inv = planner.plan_fft_inverse(N);
         let scratch_f = fwd.make_scratch_vec();
         let scratch_i = inv.make_scratch_vec();
-        Convolver {
+        Self {
             fwd,
             inv,
-            ir,
             fdl: vec![Complex::default(); MAX_PARTS * BINS],
             fdl_pos: 0,
             frame: vec![0.0; N],
@@ -84,17 +111,8 @@ impl Convolver {
         }
     }
 
-    /// Swap the IR; returns the old one so the caller can drop it off the audio thread.
-    pub fn swap_ir(&mut self, ir: Box<IrSpectrum>) -> Box<IrSpectrum> {
-        std::mem::replace(&mut self.ir, ir)
-    }
-
-    pub fn ir_name(&self) -> &str {
-        &self.ir.name
-    }
-
     #[inline]
-    pub fn tick(&mut self, x: f32) -> f32 {
+    fn push(&mut self, x: f32) -> f32 {
         let y = self.outbuf[self.n];
         self.inbuf[self.n] = x;
         self.n += 1;
@@ -114,11 +132,14 @@ impl Convolver {
         self.fdl_pos = (self.fdl_pos + 1) % MAX_PARTS;
         let at = self.fdl_pos * BINS;
         self.fdl[at..at + BINS].copy_from_slice(&self.spec);
+    }
+
+    fn render(&mut self, ir: &IrSpectrum) {
         self.acc.iter_mut().for_each(|c| *c = Complex::default());
-        for p in 0..self.ir.count {
+        for p in 0..ir.count {
             let slot = (self.fdl_pos + MAX_PARTS - p) % MAX_PARTS;
             let x = &self.fdl[slot * BINS..(slot + 1) * BINS];
-            let h = &self.ir.parts[p * BINS..(p + 1) * BINS];
+            let h = &ir.parts[p * BINS..(p + 1) * BINS];
             for ((a, x), h) in self.acc.iter_mut().zip(x).zip(h) {
                 *a += x * h;
             }
@@ -131,6 +152,96 @@ impl Convolver {
         for (o, t) in self.outbuf.iter_mut().zip(&self.time[B..]) {
             *o = t * scale;
         }
+    }
+}
+
+/// All cabinets hear the same input history. During a change only the spectral
+/// multiply and inverse FFT run twice. No extra block of latency.
+pub(crate) struct Cabinet {
+    history: History,
+    slots: [Box<IrSpectrum>; 4],
+    selected: usize,
+    previous: IrSpectrum,
+    mix: f32,
+    step: f32,
+    live: bool,
+}
+
+impl Cabinet {
+    pub fn new(fs: f32, selected: usize) -> Self {
+        Self {
+            history: History::new(),
+            slots: std::array::from_fn(|i| Box::new(IrSpectrum::new(&builtin_cab(i.min(2), fs), CABS[i.min(2)]))),
+            selected,
+            previous: IrSpectrum {
+                parts: vec![Complex::default(); MAX_PARTS * BINS],
+                count: 0,
+                name: String::new(),
+            },
+            mix: 1.0,
+            step: 1.0 / (0.015 * fs),
+            live: false,
+        }
+    }
+
+    // Snapshot the response at the end of the already rendered block. If the
+    // switch is interrupted, start from the current blend, including unequal IRs.
+    fn transition(&mut self) {
+        if !self.live {
+            return;
+        }
+        let src = &self.slots[self.selected];
+        let old = &mut self.previous;
+        if self.mix >= 1.0 {
+            old.parts[..src.parts.len()].copy_from_slice(&src.parts);
+            old.count = src.count;
+        } else {
+            let count = old.count.max(src.count);
+            old.parts[old.count * BINS..count * BINS].fill(Complex::default());
+            for (i, v) in old.parts[..count * BINS].iter_mut().enumerate() {
+                *v += (src.parts.get(i).copied().unwrap_or_default() - *v) * self.mix;
+            }
+            old.count = count;
+        }
+        self.mix = 0.0;
+    }
+
+    pub fn replace(&mut self, slot: usize, ir: Box<IrSpectrum>) -> Box<IrSpectrum> {
+        if slot == self.selected {
+            self.transition();
+        }
+        std::mem::replace(&mut self.slots[slot], ir)
+    }
+
+    pub fn select(&mut self, slot: usize, live: bool) {
+        if slot != self.selected {
+            self.transition();
+            self.selected = slot;
+        }
+        if !live {
+            self.mix = 1.0;
+        } else if !self.live {
+            self.history.render(&self.slots[slot]);
+        }
+        self.live = live;
+    }
+
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let h = &mut self.history;
+        let y = h.push(x);
+        if self.live && h.n == 0 {
+            h.render(&self.slots[self.selected]);
+            if self.mix < 1.0 {
+                let target = h.outbuf;
+                h.render(&self.previous);
+                for (v, t) in h.outbuf.iter_mut().zip(target) {
+                    self.mix = (self.mix + self.step).min(1.0);
+                    *v += (t - *v) * self.mix;
+                }
+            }
+        }
+        y
     }
 }
 

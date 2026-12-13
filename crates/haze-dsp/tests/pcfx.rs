@@ -126,3 +126,69 @@ fn tape_stop_winds_down_to_silence() {
     eprintln!("cycles / 100 ms: {before} before, {early} at 0.1 s, {late} at 0.6 s; stopped {:.1} dB; back {:.1} dB", db(stopped), db(back));
     assert!(before > 40 && early < before && late < early && stopped < 1e-4 && back > 0.15);
 }
+
+#[test]
+fn slowest_quarter_note_has_three_distinct_taps() {
+    let p = Params::default();
+    p.set(P::PcRhyOn, 1.0);
+    p.set(P::PcRhyDiv, 0.0);
+    p.set(P::Bpm, 30.0);
+    p.set(P::PcRhyMix, 1.0);
+    let v = PcVals::read(&p);
+    for fs in [44100, 48000, 96000] {
+        let mut fx = PcFx::new(fs as f32);
+        for i in 0..=6 * fs {
+            let x = if i == 0 { 1.0 } else { 0.0 };
+            let (l, r) = fx.stereo(x, x, &v);
+            let expected = match i {
+                0 => (1.0, 1.0),
+                n if n == 2 * fs => (0.85, 0.0),
+                n if n == 4 * fs => (0.0, 0.7),
+                n if n == 6 * fs => (0.4, 0.4),
+                _ => (0.0, 0.0),
+            };
+            assert!((l - expected.0).abs() + (r - expected.1).abs() < 1e-5, "{fs} Hz sample {i}: {l}, {r}");
+        }
+    }
+}
+
+#[test]
+fn rhythm_bypass_does_not_store_a_future_echo() {
+    let mut x = vec![0.0; 48000];
+    x[700] = 1.0;
+    let y = run(&x, &[(P::PcRhyDiv, 1.0), (P::Bpm, 120.0)], |i, p| {
+        p.set(P::PcRhyOn, if (1000..5000).contains(&i) { 0.0 } else { 1.0 });
+    });
+    assert!(rms(&y[5000..]) < 1e-7);
+}
+
+#[test]
+fn live_pc_controls_have_no_steps() {
+    let x = tone(196.0, 0.3, 96000);
+    for (on, knob) in [
+        (P::PcFrzOn, P::PcFrzTexture), (P::PcFrzOn, P::PcFrzMix),
+        (P::PcLofiOn, P::PcLofiMix), (P::PcLofiOn, P::PcLofiWow),
+        (P::PcRhyOn, P::PcRhyMix), (P::PcRhyOn, P::PcRhyDiv), (P::PcRhyOn, P::PcRhyMode),
+        (P::PcShimOn, P::PcShimMix),
+    ] {
+        let y = run(&x, &[(P::PcLofiBits, 16.0), (P::PcLofiRate, FS), (P::PcLofiHiss, 0.0)], |i, p| {
+            p.set(on, if i >= 48000 { 1.0 } else { 0.0 });
+            p.set(knob, if (i / 2303) % 2 == 0 { 1.0 } else { 0.0 });
+        });
+        let step = y[72000..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        eprintln!("{knob:?} max step {step}");
+        assert!(step < 0.035);
+    }
+}
+
+#[test]
+fn tape_stop_release_and_retrigger_are_continuous() {
+    let x = tone(196.0, 0.3, 24000);
+    let y = run(&x, &[(P::PcStopTime, 0.1)], |i, p| {
+        let stop = (1000..5900).contains(&i) || (6200..8000).contains(&i) || (12000..15000).contains(&i) || (15600..18000).contains(&i);
+        p.set(P::PcStopOn, stop as i32 as f32);
+    });
+    let step = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+    assert!(step < 0.012, "step {step}");
+    assert_eq!(&x[20000..], &y[20000..]);
+}

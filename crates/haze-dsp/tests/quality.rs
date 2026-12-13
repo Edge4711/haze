@@ -71,7 +71,8 @@ fn oversampler_is_flat_and_rejects_images() {
 fn switching_blocks_does_not_click() {
     // 4 kHz high-passed peak in the 25 ms after the switch, dB re the signal peak, on a clean
     // 196 Hz sine; a hard cut measured −14 to −30 dB
-    let cases: [(&str, &dyn Fn(&Params), P); 5] = [
+    let cases: [(&str, &dyn Fn(&Params), P); 6] = [
+        ("cab", &|_: &Params| {}, P::CabOn),
         ("drive", &|p: &Params| {
             p.set(P::DriveModel, 6.0);
             p.set(P::DriveAmt, 0.0);
@@ -219,11 +220,12 @@ fn reverb_tails_do_not_ring() {
 #[test]
 fn pitch_shifter_locks_to_the_note() {
     // +7 semitones on a held note: the grain crossfade combed it to −25 dB of junk
-    for (midi, f0) in [(45.0, 110.0), (69.0, 440.0), (76.0, 659.26)] {
+    for (midi, f0) in [(45.0, 110.0), (69.0, 440.0), (76.0, 659.26), (-1.0, 110.0), (-1.0, 440.0), (-1.0, 659.26)] {
         let mut u = FxUnit::new(FS);
         let v = [7.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let y: Vec<f32> = sine(f0, 0.3, 48000 + N).iter().map(|x| u.tick(*x, 2, &v, midi)).skip(48000).collect();
         let junk = inharmonic_db(&y, f0 * 2f32.powf(7.0 / 12.0), 6.0);
+        println!("{midi} MIDI {f0} Hz: {junk:.1} dB");
         assert!(junk < -45.0, "{f0} Hz: {junk:.1} dB off the shifted note");
     }
 }
@@ -290,4 +292,80 @@ fn full_chain_stays_finite_under_abuse() {
         p.set(P::ModDepth, (b % 5) as f32 / 4.0);
     });
     assert!(l.iter().chain(r.iter()).all(|v| v.is_finite() && v.abs() <= 1.0));
+}
+
+#[test]
+fn sparse_echoes_survive_bypass_before_the_first_repeat() {
+    for (on, time) in [(P::DelayOn, P::DelayMs), (P::Delay2On, P::Delay2Ms), (P::ReverbOn, P::ReverbPreMs)] {
+        let p = clean_params();
+        p.set(on, 1.0);
+        p.set(time, 300.0);
+        let mut c = chain(&p);
+        let mut x = vec![0.0; 48000];
+        x[4800..6000].copy_from_slice(&sine(440.0, 0.1, 1200));
+        let (l, _) = run(&mut c, &x, |b| {
+            if b == 25 {
+                p.set(on, 0.0);
+            }
+        });
+        assert!(peak(&l[19200..28800]) > 1e-4, "missing first repeat for {on:?}");
+        if on != P::ReverbOn {
+            assert!(peak(&l[33600..36000]) > 1e-4, "feedback cut in the gap");
+        }
+    }
+}
+
+#[test]
+fn cabinet_changes_are_smooth_and_do_not_replay_old_audio() {
+    let (a, b) = toggle_with("cabinet change", &|p| p.set(P::CabOn, 1.0),
+        &|p, on| p.set(P::CabIr, if on { 0.0 } else { 2.0 }));
+    assert!(a < -55.0 && b < -55.0);
+    let p = clean_params();
+    p.set(P::CabOn, 1.0);
+    let mut c = chain(&p);
+    run(&mut c, &sine(220.0, 0.1, 12013), |_| {});
+    p.set(P::CabIr, 0.0);
+    run(&mut c, &vec![0.0; 48000], |_| {});
+    p.set(P::CabIr, 2.0);
+    let (l, _) = run(&mut c, &[0.0; 4096], |_| {});
+    assert!(peak(&l) < 1e-6);
+}
+
+#[test]
+fn replacing_a_live_ir_mid_fade_keeps_the_waveform_continuous() {
+    use haze_dsp::chain::{Chain, Cmd};
+    use haze_dsp::conv::IrSpectrum;
+    use std::sync::Arc;
+
+    let p = clean_params();
+    p.set(P::CabOn, 1.0);
+    p.set(P::CabIr, 3.0);
+    let (mut c, mut handles) = Chain::new(FS, p, Arc::default(), None);
+    let x = sine(196.0, 0.1, 48000);
+    let (l, _) = run(&mut c, &x, |b| {
+        if (100..105).contains(&b) {
+            let mut ir = vec![0.0; if b % 2 == 0 { 1 } else { 257 }];
+            *ir.last_mut().unwrap() = if b % 2 == 0 { 1.0 } else { -1.0 };
+            handles.cmds.push(Cmd::SetIr(3, Box::new(IrSpectrum::new(&ir, "live")))).ok().unwrap();
+        }
+    });
+    let burst = db(peak(&highpass(&l, 4000.0)[99 * BLOCK..110 * BLOCK]) / peak(&l));
+    assert!(burst < -55.0, "live IR change {burst:.1} dB");
+}
+
+#[test]
+fn limiter_holds_gain_between_guitar_peaks() {
+    for fs in [44100, 48000, 96000] {
+        let mut lim = haze_dsp::blocks::Limiter::new(fs as f32);
+        for i in 0..fs {
+            let x = 4.0 * (std::f32::consts::TAU * 82.0 * i as f32 / fs as f32).cos();
+            let (l, r) = lim.tick(x, 0.5);
+            assert!(l.abs() <= 0.966001);
+            assert!((r - 0.5 * 0.966 / 4.0).abs() < 0.0001);
+        }
+        for _ in 0..fs {
+            lim.tick(0.0, 0.0);
+        }
+        assert!(lim.tick(0.5, 0.0).0 > 0.499);
+    }
 }

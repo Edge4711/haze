@@ -1,8 +1,8 @@
-//! Practice suite: stereo phrase looper and a synthesised groove drum machine / metronome.
+//! Practice suite: stereo phrase looper and a sampled groove drum machine / metronome.
 //! Both run inside the audio callback without allocating: the looper's memory arrives once
-//! through `Cmd::SetLoopBuffer`, drum voices are oscillators, filtered noise and envelopes.
+//! through `Cmd::SetLoopBuffer`, drum recordings are embedded PCM.
 
-use crate::filters::{flush, Biquad};
+use crate::filters::flush;
 use std::f32::consts::TAU;
 
 // ------------------------------------------------------------------ looper
@@ -58,7 +58,16 @@ pub struct Looper {
 
 impl Looper {
     pub fn new() -> Self {
-        Looper { buf: Box::new([]), state: LoopState::Empty, len: 0, pos: 0, layer_live: false, merge_left: 0, wipe_left: 0, export: None }
+        Looper {
+            buf: Box::new([]),
+            state: LoopState::Empty,
+            len: 0,
+            pos: 0,
+            layer_live: false,
+            merge_left: 0,
+            wipe_left: 0,
+            export: None,
+        }
     }
 
     /// Start copying the mixed loop into `dst` (needs `2 * len` samples). `pump_export` does
@@ -101,7 +110,10 @@ impl Looper {
     pub fn mixed(&self, f: usize) -> (f32, f32) {
         let i = f * 4;
         if self.layer_live {
-            (self.buf[i] + self.buf[i + 2], self.buf[i + 1] + self.buf[i + 3])
+            (
+                self.buf[i] + self.buf[i + 2],
+                self.buf[i + 1] + self.buf[i + 3],
+            )
         } else {
             (self.buf[i], self.buf[i + 1])
         }
@@ -263,7 +275,10 @@ impl Looper {
                     self.buf[i + 3] = flush(self.buf[i + 3] * 0.98 + r);
                 }
                 let (ol, or) = if self.layer_live {
-                    (self.buf[i] + self.buf[i + 2], self.buf[i + 1] + self.buf[i + 3])
+                    (
+                        self.buf[i] + self.buf[i + 2],
+                        self.buf[i + 1] + self.buf[i + 3],
+                    )
                 } else {
                     (self.buf[i], self.buf[i + 1])
                 };
@@ -292,7 +307,11 @@ impl Looper {
 
 /// A .wav as a looper buffer of `capacity` frames at `fs`: any bit depth, mono or stereo,
 /// linearly resampled and cut to the capacity. Returns the buffer and the frames used.
-pub fn loop_from_wav(path: &std::path::Path, fs: f32, capacity: usize) -> Result<(Box<[f32]>, usize), String> {
+pub fn loop_from_wav(
+    path: &std::path::Path,
+    fs: f32,
+    capacity: usize,
+) -> Result<(Box<[f32]>, usize), String> {
     let mut r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = r.spec();
     let ch = spec.channels.max(1) as usize;
@@ -300,7 +319,9 @@ pub fn loop_from_wav(path: &std::path::Path, fs: f32, capacity: usize) -> Result
         hound::SampleFormat::Float => r.samples::<f32>().map(|s| s.unwrap_or(0.0)).collect(),
         hound::SampleFormat::Int => {
             let k = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
-            r.samples::<i32>().map(|s| s.unwrap_or(0) as f32 * k).collect()
+            r.samples::<i32>()
+                .map(|s| s.unwrap_or(0) as f32 * k)
+                .collect()
         }
     };
     let n = raw.len() / ch;
@@ -358,7 +379,9 @@ pub const USER: usize = PATTERNS.len();
 /// Metronome time signatures.
 pub const SIGNATURES: [&str; 3] = ["4/4", "3/4", "6/8"];
 /// Rows of the user groove's step grid, in `P::DrumUser0..` order (= the first eight voices).
-pub const USER_ROWS: [&str; 8] = ["Kick", "Snare", "Hi-hat", "Open hat", "Ride", "Crash", "Tom hi", "Tom lo"];
+pub const USER_ROWS: [&str; 8] = [
+    "Kick", "Snare", "Hi-hat", "Open hat", "Ride", "Crash", "Tom hi", "Tom lo",
+];
 /// Steps in a user row: a bar of 16ths (the first 12 of them in 3/4).
 pub const USER_STEPS: usize = 16;
 /// Mix groups of the kit (`P::DrumKickLv..`, in this order).
@@ -394,7 +417,15 @@ struct Groove {
 
 const GROOVES: [Groove; 15] = [
     // metronome placeholder: built from the time signature
-    Groove { kick: "", snare: "", hat: "", open: "", ride: "", swing: 0.5, div: 4 },
+    Groove {
+        kick: "",
+        snare: "",
+        hat: "",
+        open: "",
+        ride: "",
+        swing: 0.5,
+        div: 4,
+    },
     // Rock
     Groove {
         kick: "X.....x.X.x.....",
@@ -620,7 +651,11 @@ pub fn groove_grid(pattern: usize, sig: usize) -> ([u32; 8], usize) {
 
 fn rows_of(pattern: usize, sig: usize, fit: bool) -> ([u32; 8], usize) {
     let mut rows = [0u32; 8];
-    let bar = if pattern == 0 { metronome(sig.min(2)) } else { parse(&GROOVES[pattern.min(GROOVES.len() - 1)]) };
+    let bar = if pattern == 0 {
+        metronome(sig.min(2))
+    } else {
+        parse(&GROOVES[pattern.min(GROOVES.len() - 1)])
+    };
     let stretch = fit && bar.div == 3;
     let len = if stretch { 16 } else { bar.len.min(USER_STEPS) };
     for (i, st) in bar.steps.iter().enumerate().take(bar.len) {
@@ -653,25 +688,53 @@ fn metronome(sig: usize) -> Bar {
     // 4/4: four quarters; 3/4: three; 6/8: six 8ths, accents on 1 and 4
     let (n, hits): (usize, &[(usize, usize)]) = match sig {
         1 => (12, &[(0, CLICK_HI), (4, CLICK), (8, CLICK)]),
-        2 => (12, &[(0, CLICK_HI), (2, CLICK), (4, CLICK), (6, CLICK_HI), (8, CLICK), (10, CLICK)]),
+        2 => (
+            12,
+            &[
+                (0, CLICK_HI),
+                (2, CLICK),
+                (4, CLICK),
+                (6, CLICK_HI),
+                (8, CLICK),
+                (10, CLICK),
+            ],
+        ),
         _ => (16, &[(0, CLICK_HI), (4, CLICK), (8, CLICK), (12, CLICK)]),
     };
     let mut steps = vec![[0.0; VOICES]; n];
     for &(i, v) in hits {
         steps[i][v] = if sig == 2 && i == 6 { 0.75 } else { 1.0 };
     }
-    Bar { steps, len: n, div: 4, swing: 0.5, fills: false }
+    Bar {
+        steps,
+        len: n,
+        div: 4,
+        swing: 0.5,
+        fills: false,
+    }
 }
 
 fn parse(g: &Groove) -> Bar {
     let n = g.kick.len();
     let mut steps = vec![[0.0; VOICES]; n];
-    for (voice, line) in [(KICK, g.kick), (SNARE, g.snare), (HAT, g.hat), (OPEN, g.open), (RIDE, g.ride)] {
+    for (voice, line) in [
+        (KICK, g.kick),
+        (SNARE, g.snare),
+        (HAT, g.hat),
+        (OPEN, g.open),
+        (RIDE, g.ride),
+    ] {
         for (i, c) in line.bytes().enumerate().take(n) {
             steps[i][voice] = vel(c);
         }
     }
-    Bar { steps, len: n, div: g.div, swing: g.swing, fills: n > 0 }
+    Bar {
+        steps,
+        len: n,
+        div: g.div,
+        swing: g.swing,
+        fills: n > 0,
+    }
 }
 
 /// Feel and mix of the kit, set once per audio block.
@@ -693,25 +756,51 @@ pub struct Kit {
 
 impl Default for Kit {
     fn default() -> Self {
-        Kit { tune: 0.0, decay: 1.0, human: 0.3, fills: 2, swing: 0.0, levels: [1.0; 6] }
+        Kit {
+            tune: 0.0,
+            decay: 1.0,
+            human: 0.3,
+            fills: 2,
+            swing: 0.0,
+            levels: [1.0; 6],
+        }
     }
 }
 
-/// One percussive voice: amplitude envelope, pitch envelope and oscillator phases.
+// Haze Acoustic, mono signed 16-bit little-endian at 44.1 kHz.
+macro_rules! layers {
+    ($name:literal) => {
+        [
+            include_bytes!(concat!("../kit/", $name, "-01.pcm")).as_slice(),
+            include_bytes!(concat!("../kit/", $name, "-02.pcm")).as_slice(),
+            include_bytes!(concat!("../kit/", $name, "-03.pcm")).as_slice(),
+            include_bytes!(concat!("../kit/", $name, "-04.pcm")).as_slice(),
+            include_bytes!(concat!("../kit/", $name, "-05.pcm")).as_slice(),
+        ]
+    };
+}
+#[used]
+static KIT_LICENSE: &str = include_str!("../kit/LICENSE.txt");
+
+static KIT: [[&[u8]; 5]; 8] = [
+    layers!("36-Kick"),
+    layers!("38-Snare"),
+    layers!("42-HatClosed"),
+    layers!("48-HatSwish"),
+    layers!("51-RideTip"),
+    layers!("49-Crash1"),
+    layers!("45-Tom"),
+    layers!("41-FloorTom"),
+];
+
 #[derive(Clone, Copy, Default)]
 struct Voice {
     amp: f32,
-    pitch: f32,
-    snap: f32,
-    ph: [f32; 6],
+    pos: f64,
+    data: &'static [u8],
+    decay: f32,
 }
 
-/// Synthesised kit, every voice designed after the classic drum machines rather than a beep:
-/// - kick: sine body with a fast pitch drop (≈140 → 45 Hz) plus a short beater click, soft clip
-/// - snare: two drum-head modes (180 / 330 Hz) and band-limited noise for the wires
-/// - hats / ride / crash: six detuned square oscillators (the 808 cymbal recipe) through
-///   band-pass + high-pass, with noise for sizzle; the closed hat chokes the open one
-/// - toms: pitch-swept sines for the fills
 /// Velocity per hit with a little random variation, stereo placement like a drum riser,
 /// sample-accurate 16th grid with optional swing, a fill every few bars. `Kit` tunes, damps,
 /// humanises and mixes it; the user groove is a 16-step grid written through `set_user`.
@@ -738,38 +827,13 @@ pub struct Drums {
     v: [Voice; VOICES],
     // per-voice decay multipliers (per sample)
     k_amp: [f32; VOICES],
-    hat_bp: Biquad,
-    hat_hp: Biquad,
-    open_bp: Biquad,
-    open_hp: Biquad,
-    ride_bp: Biquad,
-    crash_hp: Biquad,
-    crash_lp: Biquad,
-    snare_hp: Biquad,
-    snare_lp: Biquad,
-    click_hp: Biquad,
+    tails: [[Voice; 8]; 8],
+    choke: f32,
     seed: u32,
 }
 
-const METAL_HZ: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
-
 impl Drums {
     pub fn new(fs: f32) -> Self {
-        let bp = |f: f32, q: f32| {
-            let mut b = Biquad::new();
-            b.bandpass(f, q, fs);
-            b
-        };
-        let hp = |f: f32| {
-            let mut b = Biquad::new();
-            b.highpass(f, 0.707, fs);
-            b
-        };
-        let lp = |f: f32| {
-            let mut b = Biquad::new();
-            b.lowpass(f, 0.707, fs);
-            b
-        };
         let mut d = Drums {
             fs,
             step: 0,
@@ -781,22 +845,20 @@ impl Drums {
             fire_at: 0.0,
             bars: GROOVES.iter().map(parse).collect(),
             meters: [metronome(0), metronome(1), metronome(2)],
-            user: Bar { steps: vec![[0.0; VOICES]; USER_STEPS], len: USER_STEPS, div: 4, swing: 0.5, fills: true },
+            user: Bar {
+                steps: vec![[0.0; VOICES]; USER_STEPS],
+                len: USER_STEPS,
+                div: 4,
+                swing: 0.5,
+                fills: true,
+            },
             user_rows: [0; 8],
             kit: Kit::default(),
             tune: 1.0,
             v: [Voice::default(); VOICES],
             k_amp: [0.0; VOICES],
-            hat_bp: bp(9500.0, 1.1),
-            hat_hp: hp(7000.0),
-            open_bp: bp(8500.0, 0.9),
-            open_hp: hp(6000.0),
-            ride_bp: bp(5200.0, 1.6),
-            crash_hp: hp(3800.0),
-            crash_lp: lp(12000.0),
-            snare_hp: hp(1400.0),
-            snare_lp: lp(9000.0),
-            click_hp: hp(1500.0),
+            tails: [[Voice::default(); 8]; 8],
+            choke: (-1.0 / (0.006 * fs)).exp(),
             seed: 0x2545_F491,
         };
         d.decays();
@@ -808,14 +870,13 @@ impl Drums {
         let fs = self.fs;
         let k = self.kit.decay.clamp(0.25, 3.0);
         let tau = |s: f32| (-1.0 / (s * fs)).exp();
-        self.k_amp[KICK] = tau(0.30 * k);
-        self.k_amp[SNARE] = tau(0.12 * k);
-        self.k_amp[HAT] = tau(0.035 * k.sqrt());
-        self.k_amp[OPEN] = tau(0.32 * k);
-        self.k_amp[RIDE] = tau(0.9 * k);
-        self.k_amp[CRASH] = tau(1.25 * k);
-        self.k_amp[TOM_HI] = tau(0.32 * k);
-        self.k_amp[TOM_LO] = tau(0.4 * k);
+        // Higher decay settings expose more of the recorded room tail.
+        for (i, seconds) in [0.30, 0.22, 0.08, 0.32, 0.9, 1.25, 0.32, 0.4]
+            .into_iter()
+            .enumerate()
+        {
+            self.k_amp[i] = tau(seconds * 3.0 * k * k);
+        }
         self.k_amp[CLICK_HI] = tau(0.012);
         self.k_amp[CLICK] = tau(0.012);
     }
@@ -894,13 +955,28 @@ impl Drums {
         // a little spread so repeated hits are not machine-identical (±8 % at the default feel)
         let spread = 0.02 + 0.2 * self.kit.human.clamp(0.0, 1.0);
         let v = (vel * (1.0 + spread * self.noise())).clamp(0.0, 1.0);
-        let s = &mut self.v[voice];
-        s.amp = v;
-        s.pitch = 1.0;
-        s.snap = v;
-        if voice == HAT {
-            self.v[OPEN].amp *= 0.05; // choke
+        if voice >= CLICK_HI {
+            self.v[voice].amp = v;
+            return;
         }
+        if voice == HAT {
+            for tail in &mut self.tails[OPEN] {
+                tail.decay = self.choke;
+            }
+        }
+        // Keep previous strikes ringing, stealing the quietest slot when full.
+        let slots = &mut self.tails[voice];
+        let slot = slots
+            .iter_mut()
+            .min_by(|a, b| a.amp.total_cmp(&b.amp))
+            .unwrap();
+        let layer = ((v * 4.0).round() as usize).min(4);
+        *slot = Voice {
+            amp: v,
+            pos: 0.0,
+            data: KIT[voice][layer],
+            decay: self.k_amp[voice],
+        };
     }
 
     fn trigger(&mut self, pattern: usize, sig: usize) {
@@ -995,7 +1071,11 @@ impl Drums {
             self.fire = true;
             // up to ~10 ms late at full humanise, never on the downbeat
             let h = self.kit.human.clamp(0.0, 1.0);
-            self.fire_at = if self.step == 0 || h <= 0.0 { 0.0 } else { (0.5 + 0.5 * self.noise()) as f64 * (h * h) as f64 * 0.010 * self.fs as f64 };
+            self.fire_at = if self.step == 0 || h <= 0.0 {
+                0.0
+            } else {
+                (0.5 + 0.5 * self.noise()) as f64 * (h * h) as f64 * 0.010 * self.fs as f64
+            };
             self.downbeat = self.step == 0;
         }
         self.render()
@@ -1011,93 +1091,44 @@ impl Drums {
             *l += x * (1.0 - p);
             *r += x * (1.0 + p);
         };
-        // kick
-        if self.v[KICK].amp > 1e-4 {
-            let n = self.noise();
-            let c = self.click_hp.tick(n) * self.v[KICK].snap;
-            let k = &mut self.v[KICK];
-            let f = (45.0 + 95.0 * k.pitch) * tune;
-            k.ph[0] = (k.ph[0] + f / fs).fract();
-            let body = (k.ph[0] * TAU).sin() * k.amp;
-            k.pitch *= 0.99935; // ≈ 32 ms
-            k.snap *= 0.9945; // ≈ 4 ms
-            k.amp *= self.k_amp[KICK];
-            let y = (1.7 * (body + 0.45 * c)).tanh() * 0.85;
-            pan(y * lv[GROUP[KICK]], 0.0, &mut l, &mut r);
-        }
-        // snare
-        if self.v[SNARE].amp > 1e-4 {
-            let n = self.noise();
-            let wires = self.snare_lp.tick(self.snare_hp.tick(n));
-            let s = &mut self.v[SNARE];
-            let drop = (1.0 + 0.12 * s.pitch) * tune;
-            s.ph[0] = (s.ph[0] + 180.0 * drop / fs).fract();
-            s.ph[1] = (s.ph[1] + 330.0 * drop / fs).fract();
-            let head = ((s.ph[0] * TAU).sin() + 0.6 * (s.ph[1] * TAU).sin()) * s.snap;
-            let y = head * 0.55 + wires * s.amp * 1.1;
-            s.pitch *= 0.9985;
-            s.snap *= 0.99965; // ≈ 60 ms head ring
-            s.amp *= self.k_amp[SNARE];
-            pan(y * 0.75 * lv[GROUP[SNARE]], 0.0, &mut l, &mut r);
-        }
-        // cymbals share the six-oscillator metal source
-        let cym = self.v[HAT].amp + self.v[OPEN].amp + self.v[RIDE].amp + self.v[CRASH].amp;
-        if cym > 1e-4 {
-            let src = &mut self.v[HAT].ph;
-            let mut m = 0.0;
-            for (p, f) in src.iter_mut().zip(METAL_HZ) {
-                *p = (*p + f * 1.7 / fs).fract();
-                m += if *p < 0.5 { 1.0 } else { -1.0 };
+        for (i, slots) in self.tails.iter_mut().enumerate() {
+            let speed = if matches!(i, KICK | SNARE | TOM_HI | TOM_LO) {
+                tune
+            } else {
+                1.0
+            };
+            let step = 44100.0 * speed as f64 / fs as f64;
+            let mut sum = 0.0;
+            for hit in slots {
+                if hit.amp < 1e-5 {
+                    continue;
+                }
+                let j = hit.pos as usize * 2;
+                let d = hit.data;
+                if j + 3 >= d.len() {
+                    hit.amp = 0.0;
+                    continue;
+                }
+                let a = i16::from_le_bytes([d[j], d[j + 1]]) as f32;
+                let b = i16::from_le_bytes([d[j + 2], d[j + 3]]) as f32;
+                sum += (a + (b - a) * hit.pos.fract() as f32) * hit.amp;
+                hit.pos += step;
+                hit.amp *= hit.decay;
             }
-            let n = self.noise();
-            let metal = m / 6.0 + 0.35 * n;
-            if self.v[HAT].amp > 1e-4 {
-                let y = self.hat_hp.tick(self.hat_bp.tick(metal)) * self.v[HAT].amp * 0.7;
-                self.v[HAT].amp *= self.k_amp[HAT];
-                pan(y * lv[GROUP[HAT]], 0.3, &mut l, &mut r);
-            }
-            if self.v[OPEN].amp > 1e-4 {
-                let y = self.open_hp.tick(self.open_bp.tick(metal)) * self.v[OPEN].amp * 0.55;
-                self.v[OPEN].amp *= self.k_amp[OPEN];
-                pan(y * lv[GROUP[OPEN]], 0.3, &mut l, &mut r);
-            }
-            if self.v[RIDE].amp > 1e-4 {
-                let rd = &mut self.v[RIDE];
-                rd.ph[0] = (rd.ph[0] + 3150.0 / fs).fract();
-                let bell = (rd.ph[0] * TAU).sin() * rd.snap * 0.25;
-                rd.snap *= 0.99985;
-                let y = (self.ride_bp.tick(metal) * 0.8 + bell) * self.v[RIDE].amp * 0.45;
-                self.v[RIDE].amp *= self.k_amp[RIDE];
-                pan(y * lv[GROUP[RIDE]], -0.35, &mut l, &mut r);
-            }
-            if self.v[CRASH].amp > 1e-4 {
-                let y = self.crash_lp.tick(self.crash_hp.tick(metal * 0.6 + n * 0.6)) * self.v[CRASH].amp * 0.5;
-                self.v[CRASH].amp *= self.k_amp[CRASH];
-                pan(y * lv[GROUP[CRASH]], -0.4, &mut l, &mut r);
-            }
-        }
-        // toms
-        for (voice, base, p) in [(TOM_HI, 165.0f32, -0.3f32), (TOM_LO, 105.0, 0.3)] {
-            if self.v[voice].amp > 1e-4 {
-                let t = &mut self.v[voice];
-                let f = base * (1.0 + 0.5 * t.pitch) * tune;
-                t.ph[0] = (t.ph[0] + f / fs).fract();
-                let y = (t.ph[0] * TAU).sin() * t.amp * 0.8;
-                t.pitch *= 0.9993;
-                t.amp *= self.k_amp[voice];
-                pan(y * lv[GROUP[voice]], p, &mut l, &mut r);
-            }
+            let p = [0.0, 0.0, 0.3, 0.3, -0.3, 0.35, -0.3, 0.3][i];
+            pan(sum * lv[GROUP[i]] / 32768.0, p, &mut l, &mut r);
         }
         // metronome clicks: a woodblock-like ping
         for (voice, f) in [(CLICK_HI, 1760.0f32), (CLICK, 1320.0)] {
             if self.v[voice].amp > 1e-4 {
                 let c = &mut self.v[voice];
-                c.ph[0] = (c.ph[0] + f / fs).fract();
-                let y = (c.ph[0] * TAU).sin() * c.amp * 1.1;
+                c.pos = (c.pos + (f / fs) as f64).fract();
+                let y = (c.pos as f32 * TAU).sin() * c.amp * 0.58;
                 c.amp *= self.k_amp[voice];
                 pan(y * lv[GROUP[voice]], 0.0, &mut l, &mut r);
             }
         }
-        (flush(l * 0.42), flush(r * 0.42))
+        let bus = |x: f32| flush(0.96 * (x * 0.85).tanh());
+        (bus(l), bus(r))
     }
 }

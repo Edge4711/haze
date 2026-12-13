@@ -752,6 +752,11 @@ impl Modulation {
     pub fn tick(&mut self, x: f32, ty: i32, rate: f32, depth: f32, mix: f32) -> (f32, f32) {
         let fs = self.fs;
         self.phase = (self.phase + rate / fs).fract();
+        // Phaser and tremolo do not read the line. Keep it current when
+        // switching directly to chorus, flanger or rotary.
+        if matches!(ty, 2 | 3) {
+            self.feed(x);
+        }
         let sl = (self.phase * TAU).sin();
         let sr = ((self.phase + 0.25) * TAU).sin();
         match ty {
@@ -816,29 +821,43 @@ impl Modulation {
 
 // ------------------------------------------------------------------ master limiter
 
-/// Peak limiter: instant attack, 80 ms release, ceiling -0.3 dBFS.
+/// Peak limiter: instant attack, 12 ms hold, 80 ms release, ceiling -0.3 dBFS.
 pub struct Limiter {
+    hold: usize,
+    hold_samples: usize,
     gain: f32,
     rel: f32,
 }
 
 impl Limiter {
     pub fn new(fs: f32) -> Self {
-        Limiter { gain: 1.0, rel: 1.0 - (-1.0 / (0.08 * fs)).exp() }
+        Limiter { hold: 0, hold_samples: (0.012 * fs) as usize, gain: 1.0, rel: 1.0 - (-1.0 / (0.08 * fs)).exp() }
     }
     #[inline]
     pub fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
         let ceil = 0.966;
         let peak = l.abs().max(r.abs());
-        if !peak.is_finite() {
+        if !l.is_finite() || !r.is_finite() {
+            self.hold = 0;
             self.gain = 1.0;
             return (0.0, 0.0);
         }
-        let want = if peak * self.gain > ceil { ceil / peak } else { 1.0 };
-        if want < self.gain {
-            self.gain = want;
+        // Bridge successive half-cycles of low notes. Releasing between peaks
+        // amplitude-modulates both channels, even for a steady sine.
+        let level = peak * self.gain;
+        if level >= ceil * 0.9999 {
+            self.hold = self.hold_samples;
+            if level > ceil {
+                self.gain = ceil / peak;
+            }
+        } else if self.hold > 0 {
+            self.hold -= 1;
         } else {
-            self.gain += (want - self.gain) * self.rel;
+            self.gain += (1.0 - self.gain) * self.rel;
+            if peak * self.gain > ceil {
+                self.gain = ceil / peak;
+                self.hold = self.hold_samples;
+            }
         }
         (l * self.gain, r * self.gain)
     }

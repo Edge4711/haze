@@ -125,3 +125,14 @@ fn boosts_stay_clean() {
         assert!(h3 < -40.0, "model {m} distorts ({h3:.1} dB)");
     }
 }
+
+#[test]
+fn two_pitch_voices_at_full_feedback_decay() {
+    let mut fx = FxUnit::new(FS);
+    let v = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    let mut x = sine(220.0, 0.1, 4800);
+    x.resize(144000, 0.0);
+    let y: Vec<_> = x.into_iter().map(|s| fx.tick(s, 2, &v, 57.0)).collect();
+    assert!(y.iter().all(|s| s.abs() <= 2.01));
+    assert!(rms(&y[120000..]) < 0.0001);
+}

@@ -58,14 +58,30 @@ finished their tail no longer run at all, so a typical rig with half the blocks 
 than "every block on" by more than before. The README still quotes 4.8 % (the old
 `realtime_factor` figure); the new figure for every block on is about 6 %.
 
-## Not fixed, follow-ups
+## Follow-up measurements
 
-- **Cab switch / IR change** leaves a −54 dB burst: the convolver keeps stale history across a
-  switch. Needs a reset API in `conv.rs`, outside this work.
+Run `cargo test --release -p haze-dsp --test quality -- --nocapture` at 48 kHz.
+The earlier audit above records the state before these changes.
+
+| Case | Earlier | Current |
+|------|---------|---------|
+| Cabinet slots 2 → 0 → 2, 196 Hz sine, peak above 4 kHz relative to signal peak | −8.7 / −3.7 dB | −78.5 / −79.4 dB |
+| Cabinet bypass on / off, same signal | −54.3 / −60.1 dB | −60.0 / −60.0 dB |
+| Pitch +7 without tuner, off-target energy at 110 / 440 / 659 Hz | about −25.5 dB | −73.0 / −59.1 / −53.6 dB |
+
+- All IRs use one input history. The forward FFT continues in bypass. Switching slots or replacing
+  a live IR blends the two outputs over 15 ms, starting at the next convolution block.
+- Both delays and reverb now survive a silent gap before the first echo or between repeats.
+  After bypass, the blocks keep running for 4.1 s (delay) or 0.8 s (reverb) of continuous
+  output below −100 dBFS to cover reverse reads and pre-delay.
+- Without a detected note, the pitch shifter searches for similar waveform segments near the
+  nominal head spacing. It keeps the last spacing if no close match exists. The measurements
+  cover sustained single tones. Complex chords may still produce audible modulation.
+
+## Remaining limitations
+
 - **Compressor post-level** drops 7 dB on switching it on with the default makeup of 0. By design:
   the app computes auto makeup for patches (`katana-studio` `app.rs`).
-- **Pitch shifter without a detected note** (chords, no tuner lock) stays at −25 dB of grain
-  junk. Fixing it needs an autocorrelation period search in the shifter itself (~0.3 % CPU).
 - **Lo-fi** switch is at its own steady noise level (−37 dB); nothing left to fix there.
 
 ## Regression tests
@@ -82,7 +98,7 @@ than "every block on" by more than before. The README still quotes 4.8 % (the ol
 | `knob_sweeps_do_not_zipper` | 7 knobs < −52 dB |
 | `modulated_delay_reads_keep_the_top_end` | 10 kHz AM < 1 dB, fractional reads on the sine |
 | `reverb_tails_do_not_ring` | top-1 % share per type (9 .. 12.5 %) |
-| `pitch_shifter_locks_to_the_note` | +7 with a known note < −45 dB |
+| `pitch_shifter_locks_to_the_note` | +7 with or without a known note < −45 dB |
 | `denormals_are_flushed_in_the_callback` | FTZ inside the guard, restored after |
 | `delay_and_reverb_ring_on_after_switching_off_then_stop` | trails audible, exact silence afterwards |
 | `full_chain_stays_finite_under_abuse` | every block on, extreme settings: finite, within ±1 |
