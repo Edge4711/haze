@@ -1727,7 +1727,13 @@ impl App {
         let d = self.panel.node(n);
         // Gen 3: every colour is a block of its own, the amp switches to it
         if let Some(col) = d.colour.as_ref().map(|x| x.sel) {
+            let (sw, on) = (d.sw, self.node_on(d));
             self.set_param(col, c.min(2) as i16);
+            // issue #19: the amp can drop the block's switch when its colour changes; a block
+            // that was on stays on
+            if let (Some(sw), true) = (sw, on) {
+                self.set_param(sw, 1);
+            }
             self.refresh_rig();
             self.after_edit();
             return;
