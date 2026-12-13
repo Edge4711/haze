@@ -3,7 +3,8 @@
 // from the tuner on the PC engine; the scale view works without it.
 import { T } from "theme.slint";
 import { Pick } from "parts.slint";
-import { Group } from "page-tuner.slint";
+import { Btn, Icons } from "widgets.slint";
+import { Silk } from "gear.slint";
 import { Neck, NeckDot, NeckNote } from "neck.slint";
 
 export component NeckPage inherits VerticalLayout {
@@ -27,6 +28,7 @@ export component NeckPage inherits VerticalLayout {
     in property <[NeckNote]> neck-notes;
     /// pitch class of the note being played, -1 none
     in property <int> live-pc: -1;
+    callback engine-request();
     callback tuning-request();
     callback key-picked(int);
     callback scale-picked(int);
@@ -37,290 +39,236 @@ export component NeckPage inherits VerticalLayout {
     property <bool> in-tune: active && abs(cents) < 2;
     property <color> lit: !active ? T.text-off : in-tune ? T.led-green : abs(cents) < 10 ? T.led-yellow : T.led-red;
 
-    padding-top: 6px;
-    spacing: 14px;
-    max-width: 100000px;
+    property <[string]> keys: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    property <int> position: 0;
+    property <int> degree: -1;
+    changed scale-index => { degree = -1; }
 
-    // ---------------------------------------------------------------- header
+    padding: 12px;
+    spacing: 10px;
     HorizontalLayout {
         height: 44px;
-        spacing: 12px;
-        VerticalLayout {
-            alignment: center;
-            spacing: 3px;
-            Text {
-                text: "Neck";
-                color: T.text;
-                font-family: T.display;
-                font-size: 24px;
-                font-weight: 700;
-            }
-            Text {
-                text: "Choose a key and a scale to see where to play it. Play a note and it lights up on the neck.";
-                color: T.text-2;
-                font-size: 13px;
-            }
+        spacing: 16px;
+        Text {
+            text: root.neck-notes.length == 0 ? "Fretboard" : root.keys[root.neck-key] + "  " + root.neck-scales[root.scale-index];
+            color: T.text;
+            font-size: 25px;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
         }
-        Rectangle { horizontal-stretch: 1; }
+        Silk { text: "TUNING"; vertical-alignment: center; }
         VerticalLayout {
             alignment: center;
-            Text {
-                text: "TUNING";
-                color: T.text-3;
-                font-size: 11px;
-                font-weight: 700;
-                letter-spacing: 0.8px;
-                horizontal-alignment: right;
+            Btn {
+                width: 176px;
+                text: root.tuning-name;
+                icon: Icons.chevron-down;
+                clicked => { root.tuning-request(); }
             }
         }
         VerticalLayout {
             alignment: center;
-            Pick {
-                text: tuning-name;
-                height: T.h-md;
-                clicked => { tuning-request(); }
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------- what to show: key + scale
-    Rectangle {
-        border-radius: T.r-card;
-        background: T.panel;
-        border-width: 1px;
-        border-color: T.line;
-        VerticalLayout {
-            padding: 16px;
-            padding-left: 22px;
-            padding-right: 22px;
-            spacing: 12px;
-            HorizontalLayout {
-                height: 38px;
-                spacing: 14px;
-                Text {
-                    width: 52px;
-                    text: "KEY";
-                    color: T.text-3;
-                    font-size: 11px;
-                    font-weight: 700;
-                    letter-spacing: 0.8px;
-                    vertical-alignment: center;
-                }
-                // a wide, even row of the twelve notes
-                Rectangle {
-                    horizontal-stretch: 1;
-                    max-width: 12 * 56px + 8px;
-                    border-radius: T.r;
-                    background: T.well;
-                    border-width: 1px;
-                    border-color: T.line;
-                    HorizontalLayout {
-                        padding: 3px;
-                        spacing: 2px;
-                        for k[i] in ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]: Rectangle {
-                            horizontal-stretch: 1;
-                            Pick {
-                                segment: true;
-                                width: parent.width;
-                                height: parent.height;
-                                text: k;
-                                active: neck-key == i;
-                                clicked => { key-picked(i); }
-                            }
-                        }
-                    }
-                }
-                Rectangle { horizontal-stretch: 0.01; }
-            }
-            HorizontalLayout {
-                height: 34px;
-                spacing: 14px;
-                Text {
-                    width: 52px;
-                    text: "SCALE";
-                    color: T.text-3;
-                    font-size: 11px;
-                    font-weight: 700;
-                    letter-spacing: 0.8px;
-                    vertical-alignment: center;
-                }
-                Flickable {
-                    horizontal-stretch: 1;
-                    content-width: chips.preferred-width;
-                    interactive: chips.preferred-width > self.width;
-                    chips := HorizontalLayout {
-                        spacing: 6px;
-                        for sc[i] in neck-scales: Pick {
-                            height: 32px;
-                            text: sc;
-                            active: i == scale-index;
-                            clicked => { scale-picked(i); }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------- the neck
-    Rectangle {
-        vertical-stretch: 1;
-        border-radius: T.r-card;
-        background: T.panel;
-        border-width: 1px;
-        border-color: T.line;
-        clip: true;
-
-        VerticalLayout {
-            padding: 18px;
-            padding-left: 22px;
-            padding-right: 22px;
-            spacing: 14px;
-            // dot labels | legend | what is playing
-            HorizontalLayout {
-                height: 34px;
-                spacing: 16px;
-                Text {
-                    text: "DOTS SHOW";
-                    color: T.text-3;
-                    font-size: 11px;
-                    font-weight: 700;
-                    letter-spacing: 0.8px;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    width: 3 * 76px + 8px;
-                    border-radius: T.r;
-                    background: T.well;
-                    border-width: 1px;
-                    border-color: T.line;
-                    HorizontalLayout {
-                        padding: 3px;
-                        spacing: 2px;
-                        for m[i] in ["Notes", "Intervals", "Nothing"]: Rectangle {
-                            horizontal-stretch: 1;
-                            Pick {
-                                segment: true;
-                                width: parent.width;
-                                height: parent.height;
-                                text: m;
-                                active: label-mode == i;
-                                clicked => { label-mode = i; }
-                            }
-                        }
-                    }
-                }
-                // legend
-                for l[i] in ["root", "in the scale", "playing now"]: HorizontalLayout {
-                    horizontal-stretch: 0;
-                    spacing: 7px;
-                    VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 14px;
-                            height: 14px;
-                            border-radius: T.r-pill;
-                            background: i == 0 ? T.accent : i == 1 ? T.ill-16171b : T.led-green;
-                            border-width: i == 1 ? 1.5px : 0;
-                            border-color: T.accent.with-alpha(0.8);
-                        }
-                    }
+            Rectangle {
+                height: 40px;
+                width: 290px;
+                border-radius: 6px;
+                background: T.well;
+                border-width: 1px;
+                border-color: T.edge-hi;
+                if root.engine && root.active: HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
                     Text {
-                        text: l;
-                        color: T.text-2;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                    }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                // the note being played, or why there is none
-                if engine && active: HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: note + octave;
+                        text: root.note + root.octave;
                         color: root.lit;
-                        font-family: T.display;
-                        font-size: 24px;
+                        font-size: 22px;
                         font-weight: 700;
                         vertical-alignment: center;
                     }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        Rectangle { height: 2px; background: T.edge-hi; }
+                        Rectangle { width: 1px; height: 18px; background: T.text-2; }
+                        Rectangle {
+                            x: (parent.width - self.width) * (0.5 + clamp(root.cents / 100, -0.5, 0.5));
+                            width: 5px;
+                            height: 14px;
+                            background: root.lit;
+                        }
+                    }
                     Text {
-                        text: (cents >= 0 ? "+" : "−") + round(abs(cents)) + " ¢";
-                        color: T.text-3;
+                        text: (root.cents > 0 ? "+" : "") + round(root.cents) + " ¢";
+                        color: T.text;
                         font-family: T.mono;
-                        font-size: 12px;
+                        font-size: 13px;
                         vertical-alignment: center;
                     }
                 }
-                if !(engine && active): Text {
-                    text: engine ? "Play a note to see it on the neck" : "Start the PC engine to see what you play";
-                    color: T.text-3;
+                if !root.engine: Btn {
+                    width: parent.width;
+                    height: parent.height;
+                    text: T.hw ? "Switch to PC for live notes" : "Start audio for live notes";
+                    clicked => { root.engine-request(); }
+                }
+                if root.engine && !root.active: Text {
+                    text: "Play a note to locate it";
+                    color: T.text-2;
                     font-size: 13px;
-                    vertical-alignment: center;
                 }
             }
-            Rectangle { vertical-stretch: 1; }
-            // string pitch grows with the window, 30..64 px
+        }
+    }
+    HorizontalLayout {
+        height: 38px;
+        spacing: 12px;
+        Silk { width: 56px; text: "KEY"; vertical-alignment: center; }
+        for k[i] in root.keys: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 5px;
+            property <bool> sharp: k.character-count > 1;
+            background: i == root.neck-key ? T.accent : key-hit.has-hover ? T.hover : sharp ? T.well : T.panel-hi;
+            border-width: 1px;
+            border-color: key-hit.has-hover ? T.accent : T.edge;
+            Text { text: k; color: i == root.neck-key ? T.accent-ink : sharp ? T.text-2 : T.text; font-size: 15px; font-weight: 700; }
+            key-hit := TouchArea { mouse-cursor: pointer; clicked => { root.key-picked(i); } }
+        }
+    }
+    HorizontalLayout {
+        height: 36px;
+        spacing: 12px;
+        Silk { width: 56px; text: "SCALE"; vertical-alignment: center; }
+        HorizontalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            for sc[i] in root.neck-scales: Rectangle {
+                horizontal-stretch: 1;
+                min-width: name.preferred-width + 16px;
+                background: i == root.scale-index ? T.accent.with-alpha(0.13) : scale-hit.has-hover ? T.fill-hover : transparent;
+                border-radius: 5px;
+                name := Text {
+                    text: sc;
+                    color: i == root.scale-index ? T.accent : T.text-2;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                scale-hit := TouchArea { mouse-cursor: pointer; clicked => { root.scale-picked(i); } }
+            }
+        }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        background: @linear-gradient(180deg, #191715, #0b0a09);
+        border-width: 1px;
+        border-color: T.edge-hi;
+        border-radius: T.r-card;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 12px;
+            HorizontalLayout {
+                height: 34px;
+                spacing: 8px;
+                for m[i] in ["Notes", "Intervals", "Dots"]: Pick {
+                    height: 34px;
+                    text: m;
+                    active: root.label-mode == i;
+                    clicked => { root.label-mode = i; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                for l[i] in ["Root", "Scale tone", "Live input"]: HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 12px; height: 12px; border-radius: 6px;
+                            background: i == 0 ? T.accent : i == 1 ? #24201d : (root.active ? root.lit : T.led-green);
+                            border-width: i == 1 ? 1px : 0px;
+                            border-color: #f9e9cf;
+                        }
+                    }
+                    Text { text: l; color: T.text-2; font-size: 12px; vertical-alignment: center; }
+                    Rectangle { width: 10px; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Btn { icon: Icons.chevron-left; width: 34px; enabled: root.position > 1; clicked => { root.position -= 1; } }
+                Btn {
+                    width: 134px;
+                    text: root.position == 0 ? "Focus 5 frets" : "Frets " + root.position + "–" + (root.position + 4);
+                    active: root.position > 0;
+                    clicked => { root.position = root.position == 0 ? 5 : 0; }
+                }
+                Btn { icon: Icons.chevron-right; width: 34px; enabled: root.position > 0 && root.position < 18; clicked => { root.position += 1; } }
+                Btn {
+                    text: "Show all";
+                    width: 96px;
+                    enabled: root.position > 0 || root.degree >= 0;
+                    clicked => { root.position = 0; root.degree = -1; }
+                }
+            }
             Neck {
-                vertical-stretch: 2;
-                min-height: max(4, neck-strings.length) * 30px + 22px;
-                max-height: max(4, neck-strings.length) * 64px + 22px;
+                vertical-stretch: 1;
+                min-height: max(4, neck-strings.length) * 27px + 36px;
                 strings: neck-strings;
                 dots: neck-dots;
                 live: neck-live;
                 lit: root.lit;
                 label-mode: root.label-mode;
+                first-fret: root.position;
+                degree: root.degree;
+                position-picked(f) => { root.position = f; }
+                degree-picked(i) => { root.degree = root.degree == i ? -1 : i; }
             }
-            // the scale as tiles: note, interval; the one you play lights up
-            HorizontalLayout {
-                height: 62px;
-                spacing: 10px;
-                Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    HorizontalLayout {
+        height: 58px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Silk { text: "SCALE TONES"; }
+            Text {
+                text: root.neck-notes.length == 0 ? "Choose a scale" : root.degree < 0 ? "Click a note to isolate" : "Click again to restore";
+                color: T.text-2;
+                font-size: 12px;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        for n[i] in neck-notes: Rectangle {
+            property <bool> playing: n.pc == root.live-pc;
+            width: 88px;
+            border-radius: 6px;
+            background: root.degree == i ? T.accent : hit.has-hover ? T.hover : T.panel;
+            border-width: 1px;
+            border-color: playing ? root.lit : i == 0 ? T.accent : T.edge;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
                 Text {
-                    text: "THE SCALE";
-                    color: T.text-3;
-                    font-size: 11px;
+                    text: n.name;
+                    horizontal-alignment: center;
+                    color: root.degree == i ? T.accent-ink : playing ? root.lit : i == 0 ? T.accent : T.text;
+                    font-size: 20px;
                     font-weight: 700;
-                    letter-spacing: 0.8px;
-                    vertical-alignment: center;
                 }
-                for n[i] in neck-notes: Rectangle {
-                    property <bool> is-root: i == 0;
-                    property <bool> playing: n.pc == live-pc;
-                    width: 62px;
-                    border-radius: T.r;
-                    background: playing ? T.led-green.with-alpha(0.22) : is-root ? T.accent : T.fill;
-                    border-width: 1px;
-                    border-color: playing ? T.led-green : is-root ? T.accent : T.edge;
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        Text {
-                            text: n.name;
-                            horizontal-alignment: center;
-                            color: playing ? T.text : is-root ? T.accent-ink : T.text;
-                            font-family: T.display;
-                            font-size: 18px;
-                            font-weight: 700;
-                        }
-                        Text {
-                            text: n.deg;
-                            horizontal-alignment: center;
-                            color: playing ? T.led-green : is-root ? T.accent-ink : T.text-3;
-                            font-size: 11px;
-                            font-weight: 600;
-                        }
-                    }
+                Text {
+                    text: n.deg;
+                    horizontal-alignment: center;
+                    color: root.degree == i ? T.accent-ink : T.text-2;
+                    font-family: T.mono;
+                    font-size: 12px;
                 }
-                if neck-notes.length == 0: Text {
-                    text: "every note of the neck";
-                    color: T.text-3;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
             }
-            Rectangle { vertical-stretch: 1; }
+            hit := TouchArea { mouse-cursor: pointer; clicked => { root.degree = root.degree == i ? -1 : i; } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            text: root.position == 0 ? "Click a fret to focus" : "Show all to reset the view";
+            vertical-alignment: center;
+            color: T.text-2;
+            font-size: 12px;
         }
     }
 }

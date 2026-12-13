@@ -1,11 +1,13 @@
 import { T } from "theme.slint";
-import { SearchField, Icons } from "widgets.slint";
+import { SearchField, Icons, BrowserItem } from "widgets.slint";
 import { ToneRow, LibraryGrid } from "library.slint";
-import { Pick, Well, Menu } from "parts.slint";
+import { Menu } from "parts.slint";
 import { EmptyState } from "art.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Silk } from "gear.slint";
 import { Btn } from "widgets.slint";
 
-/// Library page: All/Favorites, search, style chips, toolbar and the preset card grid.
+/// Library page: collections, style and tag filters, search and preset list.
 export component LibraryPage inherits VerticalLayout {
     in property <string> nav-selected;
     in property <[ToneRow]> tones;
@@ -30,97 +32,164 @@ export component LibraryPage inherits VerticalLayout {
     callback tone-add(int);
     callback tone-trash(int);
 
-    padding-top: 6px;
-    spacing: 12px;
-    // row 1: scope, search, then the few page actions (rare ones behind "…")
-    bar := HorizontalLayout {
-        height: 36px;
-        spacing: 10px;
-        Well {
-            width: lib-seg.preferred-width + 6px;
-            lib-seg := HorizontalLayout {
-                x: 3px;
-                y: 3px;
-                height: 30px;
-                spacing: 2px;
-                Pick {
-                    text: "All";
-                    led: T.accent;
-                    active: nav-selected == "all";
-                    clicked => { nav-clicked("all"); }
-                }
-                Pick {
-                    text: "Favorites";
-                    led: T.accent;
-                    active: nav-selected == "fav";
-                    clicked => { nav-clicked("fav"); }
-                }
-            }
-        }
-        SearchField {
-            width: 320px;
-            height: 36px;
-            text <=> root.query;
-            release-keys: true;
-            edited(q) => { search(q); }
-            focus-keys => { focus-keys(); }
-        }
-        Rectangle { horizontal-stretch: 1; }
-        sort-btn := Btn {
-            text: ["Sort: Name", "Sort: Recent", "Sort: Amp"][sort];
-            icon: Icons.chevron-down;
-            enabled: nav-selected == "all" || nav-selected == "fav";
-            clicked => { sort-menu.show(); }
-        }
-        Btn {
-            text: "Import";
-            icon: Icons.import;
-            clicked => { import-request(); }
-        }
-        more-btn := Btn {
-            icon: Icons.more;
-            tip: "Back up amp, export list";
-            clicked => { more-menu.show(); }
-        }
-    }
-    // row 2: style chips, the user's #tags, result count
+    padding-top: 10px;
+    spacing: 10px;
     HorizontalLayout {
-        height: 28px;
-        spacing: 12px;
-        Flickable {
-            horizontal-stretch: 1;
-            content-width: chips.preferred-width;
-            interactive: chips.preferred-width > self.width;
-            chips := HorizontalLayout {
-                spacing: 6px;
-                for t in [{ id: "", n: "Any tag" }, { id: "clean", n: "Clean" }, { id: "crunch", n: "Crunch" },
-                          { id: "lead", n: "Lead" }, { id: "hi-gain", n: "Hi-Gain" }, { id: "ambient", n: "Ambient" }]: Pick {
-                    text: t.n;
-                    active: t.id == tag;
-                    clicked => { tag-picked(t.id); }
+        spacing: 20px;
+        Rectangle {
+            width: 218px;
+            background: T.panel;
+            border-radius: T.r;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 3px;
+                Silk { height: 30px; text: "COLLECTION"; vertical-alignment: center; }
+                for scope in [{id: "all", n: "All presets"}, {id: "fav", n: "Favorites"}]: BrowserItem {
+                    title: scope.n;
+                    active: root.nav-selected == scope.id;
+                    clicked => { root.nav-clicked(scope.id); }
                 }
-                if user-tags.length > 0: Rectangle {
-                    width: 13px;
-                    Rectangle { x: 6px; y: 6px; width: 1px; height: parent.height - 12px; background: T.fill-press; }
+                Rectangle { height: 12px; }
+                Rectangle { height: 1px; background: T.edge; }
+                Silk { height: 35px; text: "TONE"; vertical-alignment: center; }
+                for t in [{id: "", n: "All tones", c: T.text-3}, {id: "clean", n: "Clean", c: T.drive(1)},
+                          {id: "crunch", n: "Crunch", c: T.drive(3)}, {id: "lead", n: "Lead", c: T.drive(4)},
+                          {id: "hi-gain", n: "High gain", c: T.drive(5)}, {id: "ambient", n: "Ambient", c: #81c7ab}]: BrowserItem {
+                    title: t.n;
+                    mark: t.c;
+                    active: root.tag == t.id;
+                    clicked => { root.tag-picked(t.id); }
                 }
-                for u in user-tags: Pick {
-                    text: "#" + u;
-                    active: "#" + u == tag;
-                    clicked => { tag-picked("#" + u); }
+                if user-tags.length > 0: Silk { height: 36px; text: "MY TAGS"; vertical-alignment: center; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        for u in user-tags: BrowserItem {
+                            title: "#" + u;
+                            active: root.tag == "#" + u;
+                            clicked => { root.tag-picked(root.tag == "#" + u ? "" : "#" + u); }
+                        }
+                    }
                 }
             }
         }
-        Text {
-            text: tones.length == 1 ? "1 preset" : tones.length + " presets";
-            color: T.text-3;
-            font-size: 12px;
-            vertical-alignment: center;
-            horizontal-stretch: 0;
+        body := VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 12px;
+            HorizontalLayout {
+                height: 40px;
+                spacing: 8px;
+                SearchField {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    placeholder: "Search by preset, amp, effect or tag";
+                    text <=> root.query;
+                    release-keys: true;
+                    edited(q) => { root.search(q); }
+                    focus-keys => { root.focus-keys(); }
+                }
+                if query != "" || tag != "": Btn {
+                    text: "Reset filters";
+                    width: 116px;
+                    height: 40px;
+                    clicked => { root.query = ""; root.search(""); root.tag-picked(""); }
+                }
+                sort-btn := Btn {
+                    width: 156px;
+                    height: 40px;
+                    text: ["Sort by name", "Recent first", "Sort by amp"][sort];
+                    icon: Icons.chevron-down;
+                    enabled: nav-selected == "all" || nav-selected == "fav";
+                    clicked => { sort-menu.show(); }
+                }
+                Btn { width: 116px; height: 40px; text: "Import"; icon: Icons.import; clicked => { root.import-request(); } }
+                more-btn := Btn {
+                    width: 42px;
+                    height: 40px;
+                    icon: Icons.more;
+                    tip: "Back up amp, export list";
+                    clicked => { more-menu.show(); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                LibraryGrid {
+                    tones: tones;
+                    selected-index: selected-index;
+                    clicked(i) => { tone-clicked(i); }
+                    opened(i) => { tone-opened(i); }
+                    fav(i) => { tone-fav(i); }
+                    add(i) => { tone-add(i); }
+                    trash(i) => { tone-trash(i); }
+                }
+                if tones.length == 0 && (query != "" || tag != ""): EmptyState {
+                    art: 2;
+                    title: "Nothing matches";
+                    body: "No preset fits this search or filter. Try fewer words, or clear the filter.";
+                    Btn {
+                        text: "Clear search and filter";
+                        clicked => {
+                            query = "";
+                            search("");
+                            tag-picked("");
+                        }
+                    }
+                }
+                if tones.length == 0 && query == "" && tag == "" && nav-selected == "fav": EmptyState {
+                    art: 3;
+                    title: "No favorites yet";
+                    body: "Use the star beside a preset to keep it here and in the quick picker.";
+                    Btn {
+                        text: "Show all presets";
+                        clicked => { nav-clicked("all"); }
+                    }
+                }
+                if tones.length == 0 && query == "" && tag == "" && nav-selected != "fav": EmptyState {
+                    art: 0;
+                    title: "Your library is empty";
+                    body: "Import your presets from BOSS Tone Studio or a .tsl file, back up the amp's channels, or add a starter rig.";
+                    Btn {
+                        primary: true;
+                        text: "Import presets";
+                        clicked => { import-request(); }
+                    }
+                    Btn {
+                        text: "Back up amp";
+                        enabled: connected;
+                        clicked => { backup-amp(); }
+                    }
+                }
+            }
+            if root.selected-index >= 0 && root.selected-index < root.tones.length: Rectangle {
+                height: 60px;
+                background: T.panel;
+                border-radius: T.r;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        Silk { text: "LOADED"; color: T.accent; }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.tones[root.selected-index].name;
+                        color: T.text;
+                        font-size: 17px;
+                        font-weight: 700;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Btn { width: 160px; icon: Icons.plus; text: "Add to setlist"; clicked => { root.tone-add(root.selected-index); } }
+                    Btn { width: 142px; primary: true; text: "Open in Play"; clicked => { root.tone-opened(root.selected-index); } }
+                }
+            }
         }
     }
     sort-menu := PopupWindow {
-        x: sort-btn.x;
-        y: 44px;
+        x: body.x + sort-btn.x;
+        y: body.y + 48px;
         width: 210px;
         height: 3 * 36px + 12px;
         Menu {
@@ -137,8 +206,8 @@ export component LibraryPage inherits VerticalLayout {
         }
     }
     more-menu := PopupWindow {
-        x: more-btn.x + more-btn.width - 220px;
-        y: 44px;
+        x: body.x + more-btn.x + more-btn.width - 220px;
+        y: body.y + 48px;
         width: 220px;
         height: 2 * 36px + 12px;
         Menu {
@@ -159,55 +228,6 @@ export component LibraryPage inherits VerticalLayout {
                     text: "Export list…";
                     clicked => { export-list(); }
                 }
-            }
-        }
-    }
-    Rectangle {
-        vertical-stretch: 1;
-        LibraryGrid {
-            tones: tones;
-            selected-index: selected-index;
-            clicked(i) => { tone-clicked(i); }
-            opened(i) => { tone-opened(i); }
-            fav(i) => { tone-fav(i); }
-            add(i) => { tone-add(i); }
-            trash(i) => { tone-trash(i); }
-        }
-        if tones.length == 0 && (query != "" || tag != ""): EmptyState {
-            art: 2;
-            title: "Nothing matches";
-            body: "No preset fits this search or filter. Try fewer words, or clear the filter.";
-            Btn {
-                text: "Clear search and filter";
-                clicked => {
-                    query = "";
-                    search("");
-                    tag-picked("");
-                }
-            }
-        }
-        if tones.length == 0 && query == "" && tag == "" && nav-selected == "fav": EmptyState {
-            art: 3;
-            title: "No favorites yet";
-            body: "Star a preset (the ☆ on its card or next to its name on the Rig) and it shows up here and in the quick picker.";
-            Btn {
-                text: "Show all presets";
-                clicked => { nav-clicked("all"); }
-            }
-        }
-        if tones.length == 0 && query == "" && tag == "" && nav-selected != "fav": EmptyState {
-            art: 0;
-            title: "Your library is empty";
-            body: "Import your presets from BOSS Tone Studio or a .tsl file, back up the amp's channels, or add a starter rig.";
-            Btn {
-                primary: true;
-                text: "Import presets";
-                clicked => { import-request(); }
-            }
-            Btn {
-                text: "Back up amp";
-                enabled: connected;
-                clicked => { backup-amp(); }
             }
         }
     }

@@ -1529,7 +1529,7 @@ impl App {
         // Grid layout, computed here so the UI only places cells. Parameters are grouped (a group
         // change adds a caption): by the word(s) their names share when the names say so ("Solo EQ
         // ...", "Low ...", "High ..."), else by the id prefix. Inside a group the controls (switches,
-        // lists) come first as their own rows, the knobs under them; every row is split into
+        // lists) get their own rows unless the group fits on one line. Each set is split into
         // rows of about equal width and centred on the widest one. Knobs and switches take one
         // cell, lists two. Cells keep the order of `insp_rows` (the UI addresses them by index).
         // must match the 92px cell of ui/inspector.slint
@@ -1565,10 +1565,17 @@ impl App {
         }
         let mut lines: Vec<Line> = Vec::new();
         for (ri, members) in runs.iter().enumerate() {
-            let ctrl = |i: &usize| self.insp_rows[*i].param.labels.is_empty() == false || is_switch(self.insp_rows[*i].param);
-            let mut sets: Vec<Vec<usize>> = vec![members.iter().copied().filter(|i| ctrl(i)).collect(), members.iter().copied().filter(|i| !ctrl(i)).collect()];
-            sets.retain(|s| !s.is_empty());
-            for set in sets {
+            // Keep compact effects together, e.g. Solo Boost beside the Booster knobs.
+            let sets = if members.iter().map(|&i| spans[i]).sum::<i32>() <= MAX_COLS {
+                vec![members.clone()]
+            } else {
+                let (controls, knobs): (Vec<_>, Vec<_>) = members.iter().copied().partition(|&i| {
+                    let param = self.insp_rows[i].param;
+                    !param.labels.is_empty() || is_switch(param)
+                });
+                vec![controls, knobs]
+            };
+            for set in sets.into_iter().filter(|set| !set.is_empty()) {
                 let total: i32 = set.iter().map(|&i| spans[i]).sum();
                 let n_rows = ((total + MAX_COLS - 1) / MAX_COLS).max(1);
                 let w = ((total + n_rows - 1) / n_rows).max(set.iter().map(|&i| spans[i]).max().unwrap_or(1));
@@ -1899,12 +1906,21 @@ impl App {
         let Some(e) = self.engine.as_mut() else { return };
         e.collect_trash();
         let m = e.meters.clone();
-        let mut fresh = vec![];
         while let Ok(x) = e.tuner.pop() {
-            fresh.push(x);
+            if let Some(t) = self.tuner.as_mut() {
+                t.push(x);
+            }
+        }
+        // Pitch drives the harmonizer and intelligent ring mod even with the
+        // window minimized. Keep the tuner's 15 Hz cadence independent of painting.
+        self.meter_tick = self.meter_tick.wrapping_add(1);
+        let update_pitch = self.meter_tick % 2 == 0;
+        let mut pitch = None;
+        if update_pitch {
+            pitch = self.tuner.as_mut().and_then(haze_dsp::Tuner::estimate);
+            self.dsp.set(haze_dsp::P::PitchMidi, pitch.map_or(-1.0, |p| p.midi_f));
         }
         let ui = self.ui();
-        // minimised: keep the queues drained, skip the pitch maths and every property write
         if ui.window().is_minimized() {
             let _ = haze_dsp::Meters::take_peak(&m.in_peak);
             let _ = haze_dsp::Meters::take_peak(&m.out_peak);
@@ -1925,7 +1941,6 @@ impl App {
         }
         ui.set_in_clip(self.clip_hold[0] > 0);
         ui.set_out_clip(self.clip_hold[1] > 0);
-        self.meter_tick = self.meter_tick.wrapping_add(1);
         {
             use std::sync::atomic::Ordering::Relaxed;
             // the status bar shows the looper on every page; progress, steps and meters only
@@ -1974,18 +1989,11 @@ impl App {
             self.pr.bpm = bpm;
             ui.set_bpm(bpm);
         }
-        if let Some(t) = self.tuner.as_mut() {
-            for x in fresh {
-                t.push(x);
-            }
+        if self.tuner.is_some() {
             let shown = ui.get_page();
             let page = shown == 4;
-            // pitch every other frame (15 Hz) is plenty for a tuner
-            if self.meter_tick % 2 == 0 {
-                let p = t.estimate();
-                // the played note for the pitch-aware effects (harmonist, intelligent ring mod)
-                self.dsp.set(haze_dsp::P::PitchMidi, p.as_ref().map_or(-1.0, |p| p.midi_f));
-                tuner_readout(&mut self.tu, &ui, p, shown);
+            if update_pitch {
+                tuner_readout(&mut self.tu, &ui, pitch, shown);
             }
             // the strobe moves every frame between estimates, only while the page shows it
             if page {

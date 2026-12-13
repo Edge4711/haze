@@ -1,9 +1,4 @@
-// Tuner page: an arc gauge (±50 cents, LED dots every 5 cents, a pointer riding the arc and
-// the deviation lit from the centre), the note large inside the arc, a strobe band for the
-// last cent, and the strings of the chosen tuning as tuning pegs. Runs on the PC engine.
-// Every value arrives from the 30 Hz meter timer in Rust (the pointer glides there, between
-// the 15 Hz pitch estimates); nothing here animates on its own, so a silent input costs no
-// redraws.
+// Pitch, tuning progress and strobe phase come from the Rust meter timer.
 import { T } from "theme.slint";
 import { Lamp } from "gear.slint";
 import { Pick } from "parts.slint";
@@ -25,232 +20,109 @@ export component Group inherits Rectangle {
     height: 36px;
 }
 
-/// One string of the tuning as a tuning peg: note on a dark knob, string number under it, a
-/// coloured ring while it is the string being played, a green ring and tick once tuned.
-component Peg inherits VerticalLayout {
-    in property <string> note;
-    in property <int> number;
-    in property <bool> active;
-    in property <bool> tuned;
-    in property <color> lit;
-    spacing: 6px;
-    alignment: center;
-    Rectangle {
-        width: 60px;
-        height: 60px;
-        if root.active: Rectangle {
-            width: 84px;
-            height: 84px;
-            border-radius: T.r-pill;
-            background: @radial-gradient(circle, root.lit.with-alpha(0.28) 0%, root.lit.with-alpha(0) 70%);
-        }
-        Rectangle {
-            border-radius: T.r-pill;
-            background: @radial-gradient(circle, T.panel-hi 0%, T.well 100%);
-            border-width: root.active || root.tuned ? 2px : 1px;
-            border-color: root.active ? root.lit : root.tuned ? T.led-green.with-alpha(0.8) : T.line-hi;
-        }
-        Text {
-            text: root.note;
-            color: root.active ? T.text : root.tuned ? T.led-green : T.text-2;
-            font-family: T.display;
-            font-size: 20px;
-            font-weight: 700;
-        }
-    }
-    Text {
-        text: root.tuned ? "✓ " + root.number : "" + root.number;
-        color: root.tuned ? T.led-green : T.text-3;
-        font-size: 11px;
-        font-family: T.mono;
-        horizontal-alignment: center;
-    }
-}
-
-/// Arc gauge: ±50 cents over ±64°. LED dots every 5 cents (larger every 10, labelled every
-/// 25), green / amber zones, the deviation lit from 0 to the pointer, the note inside.
+// Mechanical scale with a fixed pivot. The pointer saturates at the ends,
+// but the numerical readout below always shows the full error.
 component Gauge inherits Rectangle {
     in property <bool> active;
     in property <float> cents;
-    in property <color> lit;
-    in property <bool> in-tune;
-    in property <string> note;
-    in property <int> octave;
-    in property <float> hz;
-    in property <string> target;
-    in property <float> target-hz;
-
-    property <float> c: active ? clamp(cents, -50, 50) : 0;
-    property <angle> span: 64deg;
-    // geometry in px floats (Path coordinates)
     property <float> w: self.width / 1px;
     property <float> h: self.height / 1px;
-    property <float> r: max(60, min(w / 2 - 36, (h - 34) / 1.0));
     property <float> cx: w / 2;
-    property <float> cy: 26 + r;
-    property <angle> a: c / 50 * span;
-
+    property <float> cy: h - 24;
+    property <float> r: min(w * 0.53, h - 74);
+    property <angle> span: 56deg;
+    property <angle> a: clamp(cents / 50, -1, 1) * span;
     pure function px(ang: angle, rad: float) -> float { return cx + rad * Math.sin(ang); }
     pure function py(ang: angle, rad: float) -> float { return cy - rad * Math.cos(ang); }
-    // SVG arc from angle a0 to a1 (a0 < a1) at radius rad
-    pure function arc(a0: angle, a1: angle, rad: float) -> string {
-        return "M " + px(a0, rad) + " " + py(a0, rad) + " A " + rad + " " + rad + " 0 0 1 " + px(a1, rad) + " " + py(a1, rad);
+    pure function arc(start: angle, end: angle, rad: float) -> string {
+        return "M " + px(start, rad) + " " + py(start, rad) + " A " + rad + " " + rad + " 0 0 1 " + px(end, rad) + " " + py(end, rad);
     }
-
-    // track
-    Path {
+    border-radius: 8px;
+    clip: true;
+    background: @radial-gradient(circle, #fff4d6, #ebd6b3 68%, #b39a79);
+    Rectangle { background: @linear-gradient(180deg, #26170755, transparent 9%, transparent 90%, #472d1355); }
+    for i in 3: Path {
         width: root.width;
         height: root.height;
         viewbox-width: root.w;
         viewbox-height: root.h;
-        stroke: T.fill-hover;
-        stroke-width: 14px;
+        stroke: i == 0 ? #38291f : i == 1 ? #bf5726 : #258258;
+        stroke-width: i == 0 ? 2px : 6px;
         fill: transparent;
-        commands: root.arc(-root.span, root.span, root.r);
+        property <angle> angle-size: root.span * (i == 0 ? 1 : i == 1 ? 0.2 : 0.04);
+        commands: root.arc(-angle-size, angle-size, root.r);
     }
-    // amber zone ±10 cents, green ±2
-    Path {
+    for i in 101: Path {
+        property <angle> ang: (i - 50) * root.span / 50;
+        property <float> end-r: root.r - (mod(i, 10) == 0 ? 28 : mod(i, 5) == 0 ? 19 : 10);
         width: root.width;
         height: root.height;
         viewbox-width: root.w;
         viewbox-height: root.h;
-        stroke: T.led-yellow.with-alpha(0.18);
-        stroke-width: 14px;
-        fill: transparent;
-        commands: root.arc(-root.span * 0.2, root.span * 0.2, root.r);
+        stroke: abs(i - 50) <= 2 ? #24774c : #38291f;
+        stroke-width: mod(i, 10) == 0 ? 2.5px : 1px;
+        commands: "M " + root.px(ang, root.r - 3) + " " + root.py(ang, root.r - 3) + " L " + root.px(ang, end-r) + " " + root.py(ang, end-r);
     }
-    Path {
-        width: root.width;
-        height: root.height;
-        viewbox-width: root.w;
-        viewbox-height: root.h;
-        stroke: T.led-green.with-alpha(root.in-tune ? 0.9 : 0.35);
-        stroke-width: 14px;
-        fill: transparent;
-        commands: root.arc(-root.span * 0.04, root.span * 0.04, root.r);
-    }
-    // deviation: lit from the centre to the pointer
-    if root.active && abs(root.c) > 0.6: Path {
-        width: root.width;
-        height: root.height;
-        viewbox-width: root.w;
-        viewbox-height: root.h;
-        stroke: root.lit.with-alpha(0.75);
-        stroke-width: 6px;
-        fill: transparent;
-        commands: root.c < 0 ? root.arc(root.a, 0deg, root.r) : root.arc(0deg, root.a, root.r);
-    }
-    // LED dots every 5 cents, inside the track
-    for i in 21: Rectangle {
-        property <float> cv: (i - 10) * 5;
-        property <angle> da: cv / 50 * root.span;
-        property <bool> major: Math.mod(i, 2) == 0;
-        property <bool> on: root.active && abs(root.c - cv) <= 2.5;
-        property <length> d: on ? 10px : major ? 6px : 4px;
-        x: root.px(da, root.r - 26) * 1px - self.width / 2;
-        y: root.py(da, root.r - 26) * 1px - self.height / 2;
-        width: d;
-        height: d;
-        border-radius: T.r-pill;
-        background: on ? root.lit : i == 10 ? T.led-green.with-alpha(0.6) : major ? T.sheen : T.edge-hi;
-    }
-    // labels
-    for v in [-50, -25, 0, 25, 50]: Text {
-        property <angle> la: v / 50 * root.span;
-        x: root.px(la, root.r - 48) * 1px - self.width / 2;
-        y: root.py(la, root.r - 48) * 1px - self.height / 2;
-        width: 36px;
-        horizontal-alignment: center;
-        text: v > 0 ? "+" + v : "" + v;
-        color: v == 0 ? T.led-green.with-alpha(0.8) : T.text-3;
+    for i in 11: Text {
+        property <angle> ang: (i - 5) * root.span / 5;
+        x: root.px(ang, root.r + 23) * 1px - self.width / 2;
+        y: root.py(ang, root.r + 23) * 1px - self.height / 2;
+        text: (i > 5 ? "+" : "") + (i - 5) * 10;
+        font-size: clamp(root.height * 0.048, 14px, 22px);
+        font-weight: 700;
         font-family: T.mono;
-        font-size: 11px;
+        color: i == 5 ? #17633c : #33261c;
     }
-    // pointer: a bright bar across the track with a glow at its tip
-    if root.active: Rectangle {
-        x: root.px(root.a, root.r) * 1px - self.width / 2;
-        y: root.py(root.a, root.r) * 1px - self.height / 2;
-        width: 56px;
-        height: 56px;
-        border-radius: T.r-pill;
-        background: @radial-gradient(circle, root.lit.with-alpha(0.45) 0%, root.lit.with-alpha(0) 70%);
+    for i in 2: Text {
+        x: root.width * (i == 0 ? 0.17 : 0.83) - self.width / 2;
+        y: root.height * 0.78;
+        text: i == 0 ? "FLAT" : "SHARP";
+        font-weight: 700;
+        letter-spacing: 2px;
+        font-size: 13px;
+        color: #604935;
+    }
+    Text {
+        y: root.height * 0.53;
+        text: "CENTS";
+        color: #806349;
+        letter-spacing: 3px;
+        font-size: 13px;
+        font-weight: 700;
     }
     if root.active: Path {
         width: root.width;
         height: root.height;
         viewbox-width: root.w;
         viewbox-height: root.h;
-        stroke: root.lit;
-        stroke-width: 6px;
-        stroke-line-cap: round;
-        fill: transparent;
-        MoveTo { x: root.px(root.a, root.r - 38); y: root.py(root.a, root.r - 38); }
-        LineTo { x: root.px(root.a, root.r + 16); y: root.py(root.a, root.r + 16); }
+        fill: #b22f15;
+        commands: "M " + (root.cx - 4) + " " + root.cy + " L " + (root.px(root.a,root.r + 8) - 1) + " " + root.py(root.a,root.r + 8) + " l 2 0 L " + (root.cx + 4) + " " + root.cy + " Z";
     }
-    // flat / sharp chevrons on the arc ends
+    Rectangle {
+        y: root.cy * 1px - 16px;
+        width: 32px; height: 32px;
+        border-radius: 16px;
+        border-width: 3px; border-color: #362c24;
+        background: @linear-gradient(140deg, #fff0c8, #836956, #f8dfaa);
+        Rectangle { width: 14px; height: 14px; border-radius: 7px; background: #261e18; }
+    }
+}
+
+component StringBadge inherits Rectangle {
+    in property <TunerString> item;
+    in property <int> number;
+    in property <bool> playing;
+    in property <color> lit;
+    property <color> ink: playing ? lit : item.tuned ? T.led-green : T.text;
+    border-radius: 6px;
+    background: playing ? ink.with-alpha(0.13) : T.well;
+    border-color: playing || item.tuned ? ink : T.line-hi;
+    border-width: 1px;
     Text {
-        x: root.px(-root.span, root.r + 4) * 1px - 34px;
-        y: root.py(-root.span, root.r + 4) * 1px + 6px;
-        text: "♭";
-        color: root.active && !root.in-tune && root.c < 0 ? root.lit : T.text-off;
-        font-size: 30px;
-    }
-    Text {
-        x: root.px(root.span, root.r + 4) * 1px + 10px;
-        y: root.py(root.span, root.r + 4) * 1px + 6px;
-        text: "♯";
-        color: root.active && !root.in-tune && root.c > 0 ? root.lit : T.text-off;
-        font-size: 30px;
-    }
-    // note, inside the arc
-    if root.in-tune: Rectangle {
-        x: root.cx * 1px - self.width / 2;
-        y: (root.cy - root.r * 0.5) * 1px - self.height / 2;
-        width: root.r * 0.95 * 1px;
-        height: self.width;
-        border-radius: T.r-pill;
-        background: @radial-gradient(circle, T.led-green.with-alpha(0.22) 0%, T.led-green.with-alpha(0) 70%);
-    }
-    nt := Text {
-        x: root.cx * 1px - self.width / 2;
-        y: (root.cy - root.r * 0.5) * 1px - self.height / 2;
-        text: root.active ? root.note : "—";
-        color: !root.active ? T.text-off : root.in-tune ? T.led-green : T.text;
-        font-family: T.display;
-        font-size: max(40px, root.r * 0.38 * 1px);
+        text: root.number + "  " + root.item.note + (root.item.tuned ? "✓" : "");
+        font-size: 15px;
         font-weight: 700;
-    }
-    if root.active: Text {
-        x: nt.x + nt.width + 4px;
-        y: nt.y + nt.height * 0.62;
-        text: root.octave;
-        color: T.text-3;
-        font-family: T.display;
-        font-size: max(16px, root.r * 0.11 * 1px);
-        font-weight: 600;
-    }
-    // cents and frequency under the note
-    VerticalLayout {
-        x: 0;
-        y: (root.cy - root.r * 0.2) * 1px;
-        width: root.width;
-        height: max(16px, root.r * 0.085 * 1px) * 1.4 + 26px;
-        spacing: 4px;
-        Text {
-            horizontal-alignment: center;
-            text: !root.active ? "— ¢" : (root.cents >= 0 ? "+" : "−") + round(abs(root.cents) * 10) / 10 + " ¢";
-            color: root.lit;
-            font-family: T.mono;
-            font-size: max(16px, root.r * 0.085 * 1px);
-            font-weight: 700;
-        }
-        Text {
-            horizontal-alignment: center;
-            text: !root.active ? "" : round(root.hz * 100) / 100 + " Hz" + (root.target != "" ? "   →  " + root.target + "  " + round(root.target-hz * 100) / 100 + " Hz" : "");
-            color: T.text-3;
-            font-family: T.mono;
-            font-size: 12px;
-        }
+        color: root.ink;
     }
 }
 
@@ -299,12 +171,17 @@ export component TunerPage inherits VerticalLayout {
                 font-weight: 700;
             }
             Text {
-                text: "Play one string at a time and let it ring.";
+                text: root.engine ? "Play one string at a time." : "Start PC audio to tune.";
                 color: T.text-2;
                 font-size: 13px;
             }
         }
         Rectangle { horizontal-stretch: 1; }
+        if !root.engine: Btn {
+            text: T.hw ? "Switch to PC" : "Start audio";
+            primary: true;
+            clicked => { root.engine-request(); }
+        }
         VerticalLayout {
             alignment: center;
             Group {
@@ -314,13 +191,13 @@ export component TunerPage inherits VerticalLayout {
                     spacing: 2px;
                     Pick {
                         segment: true;
-                        text: "STRINGS";
+                        text: "Strings";
                         active: !chromatic;
                         clicked => { mode-picked(false); }
                     }
                     Pick {
                         segment: true;
-                        text: "CHROMATIC";
+                        text: "Chromatic";
                         active: chromatic;
                         clicked => { mode-picked(true); }
                     }
@@ -395,126 +272,171 @@ export component TunerPage inherits VerticalLayout {
         }
     }
 
-    // ---------------------------------------------------------------- readout
-    Rectangle {
-        vertical-stretch: 1;
-        border-radius: T.r-card;
-        background: @radial-gradient(circle, T.panel 0%, T.well 75%);
-        border-width: 1px;
-        border-color: root.in-tune ? T.led-green.with-alpha(0.55) : T.line;
-        clip: true;
-
-        if !engine: VerticalLayout {
-            alignment: center;
-            spacing: 14px;
-            Text {
-                text: "The tuner listens to the guitar input of the PC engine";
-                color: T.text-2;
-                font-size: 15px;
-                horizontal-alignment: center;
-            }
-            HorizontalLayout {
-                alignment: center;
+    HorizontalLayout {
+        spacing: 16px;
+        Rectangle {
+            horizontal-stretch: 2;
+            background: @linear-gradient(170deg, #393532, #141312 62%);
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #514a41;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 16px;
+                Gauge {
+                    vertical-stretch: 1;
+                    active: root.active && root.engine;
+                    cents: root.cents;
+                }
                 Rectangle {
-                    width: sw.preferred-width + 28px;
-                    height: 34px;
-                    border-radius: T.r;
-                    background: swa.has-hover ? T.cyan.with-alpha(0.22) : T.cyan.with-alpha(0.12);
+                    height: 116px;
+                    border-radius: 7px;
+                    background: #0c0d0c;
                     border-width: 1px;
-                    border-color: T.cyan.with-alpha(0.45);
-                    sw := Text {
-                        text: T.hw ? "Switch to PC" : "Start audio";
-                        color: T.cyan;
-                        font-size: 13px;
-                        font-weight: 600;
+                    border-color: #494038;
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 16px;
+                        Text {
+                            width: 168px;
+                            text: root.active ? root.note + root.octave : "—";
+                            color: root.in-tune ? T.led-green : T.text;
+                            font-family: T.display;
+                            font-size: 58px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { width: 1px; background: T.line-hi; }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+                            Text {
+                                text: !root.engine ? "Input off" : !root.active ? "Play a string" : root.in-tune ? "In tune" : root.cents < 0 ? "Tune up  ▲" : "Tune down  ▼";
+                                color: root.active ? root.lit : T.text-2;
+                                font-weight: 700;
+                                font-size: 23px;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: !root.engine ? "PC audio required" : root.active ? round(root.hz * 100) / 100 + " Hz" : "Let the note ring";
+                                font-family: T.mono;
+                                color: T.text-2;
+                                font-size: 15px;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        Rectangle { width: 1px; background: T.line-hi; }
+                        Text {
+                            width: 190px;
+                            text: !root.active ? "— ¢" : (root.cents >= 0 ? "+" : "−") + round(abs(root.cents) * 10) / 10 + " ¢";
+                            color: root.lit;
+                            font-family: T.mono;
+                            font-size: 27px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
-                    swa := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.engine-request(); }
+                }
+                // strobe: stripes drift right when sharp, left when flat, stand still in tune
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 580px;
+                        height: 26px;
+                        border-radius: T.r-pill;
+                        background: T.well;
+                        border-width: 1px;
+                        border-color: root.in-tune ? T.led-green.with-alpha(0.4) : T.line;
+                        clip: true;
+                        property <length> period: 32px;
+                        for i in 24: Rectangle {
+                            x: (i - 1) * period + strobe * period;
+                            y: 6px;
+                            width: period * 0.45;
+                            height: parent.height - 12px;
+                            border-radius: T.r-sm;
+                            background: !root.active ? T.fill-hover : root.in-tune ? T.led-green.with-alpha(0.85) : root.lit.with-alpha(0.5);
+                        }
+                        // fade the stripes into the ends
+                        Rectangle {
+                            width: 60px;
+                            x: 0;
+                            background: @linear-gradient(90deg, T.well 0%, T.well.with-alpha(0) 100%);
+                        }
+                        Rectangle {
+                            width: 60px;
+                            x: parent.width - 60px;
+                            background: @linear-gradient(90deg, T.well.with-alpha(0) 0%, T.well 100%);
+                        }
+                        Rectangle {
+                            x: (parent.width - 2px) / 2;
+                            width: 2px;
+                            background: T.text-3.with-alpha(0.6);
+                        }
                     }
                 }
             }
         }
-
-        if engine: VerticalLayout {
-            padding: 18px;
-            padding-bottom: 16px;
-            spacing: 12px;
-            Gauge {
-                vertical-stretch: 1;
-                active: root.active;
-                cents: root.cents;
-                lit: root.lit;
-                in-tune: root.in-tune;
-                note: root.note;
-                octave: root.octave;
-                hz: root.hz;
-                target: !root.chromatic ? root.target : "";
-                target-hz: root.target-hz;
-            }
-            // strobe: stripes drift right when sharp, left when flat, stand still in tune
-            HorizontalLayout {
-                alignment: center;
-                Rectangle {
-                    width: min(620px, root.width - 80px);
-                    height: 26px;
-                    border-radius: T.r-pill;
-                    background: T.well;
-                    border-width: 1px;
-                    border-color: root.in-tune ? T.led-green.with-alpha(0.4) : T.line;
+        if !root.chromatic: Rectangle {
+            min-width: 400px; max-width: 620px; horizontal-stretch: 1;
+            border-radius: 12px;
+            background: @radial-gradient(circle, #342c25, #161514);
+            border-width: 1px;
+            border-color: T.line-hi;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: root.tuning-name;
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: T.text;
+                    horizontal-alignment: center;
+                }
+                if root.strings.length == 6: Rectangle {
+                    vertical-stretch: 1;
                     clip: true;
-                    property <length> period: 32px;
-                    for i in 24: Rectangle {
-                        x: (i - 1) * period + strobe * period;
-                        y: 6px;
-                        width: period * 0.45;
-                        height: parent.height - 12px;
-                        border-radius: T.r-sm;
-                        background: !root.active ? T.fill-hover : root.in-tune ? T.led-green.with-alpha(0.85) : root.lit.with-alpha(0.5);
+                    head := Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: min(parent.width, max(0px, parent.height - 98px) * 1.5);
+                        height: self.width / 1.5;
+                        source: @image-url("art/tuner-headstock.png");
+                        image-fit: contain;
                     }
-                    // fade the stripes into the ends
-                    Rectangle {
-                        width: 60px;
-                        x: 0;
-                        background: @linear-gradient(90deg, T.well 0%, T.well.with-alpha(0) 100%);
-                    }
-                    Rectangle {
-                        width: 60px;
-                        x: parent.width - 60px;
-                        background: @linear-gradient(90deg, T.well.with-alpha(0) 0%, T.well 100%);
-                    }
-                    Rectangle {
-                        x: (parent.width - 2px) / 2;
-                        width: 2px;
-                        background: T.text-3.with-alpha(0.6);
+                    // Low E through D run from the nut to the tip, then G through high E return.
+                    for s[i] in root.strings: StringBadge {
+                        width: head.width * 0.19;
+                        height: 40px;
+                        x: head.x + head.width * (0.22 + 0.196 * (i < 3 ? 2 - i : i - 3)) - self.width / 2;
+                        y: i < 3 ? head.y + head.height + 6px : head.y - 46px;
+                        item: s;
+                        number: 6 - i;
+                        playing: root.active && s.active;
+                        lit: root.lit;
                     }
                 }
+                if root.strings.length != 6: VerticalLayout {
+                    spacing: 8px;
+                    for s[i] in root.strings: StringBadge {
+                        vertical-stretch: 1;
+                        item: s;
+                        number: root.strings.length - i;
+                        playing: root.active && s.active;
+                        lit: root.lit;
+                    }
+                }
+                Text {
+                    text: root.active ? "Target  " + root.target + "   " + round(root.target-hz * 100) / 100 + " Hz" : "Automatic string detection";
+                    color: root.active ? T.text : T.text-2;
+                    font-family: T.mono;
+                    font-size: 15px;
+                    horizontal-alignment: center;
+                }
             }
-            Text {
-                text: !active ? "Play a string and let it ring"
-                    : in-tune ? "In tune"
-                    : cents < 0 ? "Tune up  ▲" : "Tune down  ▼";
-                color: !active ? T.text-3 : in-tune ? T.led-green : T.text-2;
-                font-family: T.display;
-                font-size: 15px;
-                font-weight: 700;
-                letter-spacing: 0.5px;
-                horizontal-alignment: center;
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------- strings
-    if !chromatic: HorizontalLayout {
-        alignment: center;
-        spacing: 14px;
-        height: 84px;
-        for s[i] in strings: Peg {
-            note: s.note;
-            number: strings.length - i;
-            active: s.active;
-            tuned: s.tuned;
-            lit: root.lit;
         }
     }
 }

@@ -1,10 +1,10 @@
 // "Console": one calm graphite desk, colour only where it carries meaning.
-//   accent  = interaction (selection, focus, the one primary action): warm ivory, never mode-coloured
+//   accent  = interaction (selection, focus, the one primary action): tangerine, never mode-coloured
 //   engine  = which engine is live (amber = Katana over USB-MIDI, cyan = PC DSP); used for that and nothing else
 //   status  = led-green on / ok, led-red rec / clip / error, led-yellow warn / overdub
 //   blocks  = T.fx / T.drive, the pedal and amp-type identity colours
 // Spacing runs on a 4px grid, radii are 4 / 8 / 12 (circles and pills excepted), type steps are
-// 10 11 12 13 15 18 20 24 30 38. Flat fills only: the CPU renderer never shades per frame.
+// 10 11 12 13 15 18 20 24 30 38.
 export global T {
     /// true: HARDWARE (Katana USB-MIDI), false: STANDALONE (PC DSP engine). Set from Rust.
     in-out property <bool> hw: true;
@@ -18,12 +18,12 @@ export global T {
     out property <bool> katana: skin == 1;
 
     // ---- surfaces: base < panel < raised, well is recessed
-    out property <color> bg: katana ? #0B0B0B : #0E0F12;
-    out property <color> bg-side: katana ? #080808 : #0B0C0E;
-    out property <color> chrome: katana ? #080808 : #0B0C0E;
-    out property <color> panel: katana ? #151515 : #16181C;
-    out property <color> panel-hi: katana ? #1E1E1E : #1D2026;
-    out property <color> well: katana ? #070707 : #0A0B0D;
+    out property <color> bg: katana ? #0B0B0B : #10100F;
+    out property <color> bg-side: katana ? #080808 : #0E0D0C;
+    out property <color> chrome: katana ? #080808 : #0E0D0C;
+    out property <color> panel: katana ? #151515 : #1C1B1A;
+    out property <color> panel-hi: katana ? #1E1E1E : #262422;
+    out property <color> well: katana ? #070707 : #0C0B0A;
     out property <color> hover: katana ? #262626 : #23262C;
     out property <color> line: katana ? #242424 : #22252B;
     out property <color> line-hi: katana ? #333333 : #30343C;
@@ -66,17 +66,17 @@ export global T {
     out property <color> amber: #FF9F1C;
     out property <color> engine: hw ? amber : cyan;
 
-    // ---- interaction accent: ivory. Selected = tint of it, primary action = solid with dark ink
-    out property <color> accent: #E9E2D0;
-    out property <color> accent-hi: #F8F4E8;
-    out property <color> accent-lo: #6F6B5F;
+    // ---- interaction accent: tangerine. Selected = tint of it, primary action = solid with dark ink
+    out property <color> accent: #FF9B42;
+    out property <color> accent-hi: #FFC388;
+    out property <color> accent-lo: #97542A;
     out property <color> accent-ink: #14130F;
 
     // ---- text: text-2 / text-3 keep WCAG AA (>= 4.5:1) on every surface up to `hover`;
     // text-off is only for disabled controls (exempt from contrast rules)
-    out property <color> text: #F2F3F5;
-    out property <color> text-2: #A9ADB6;
-    out property <color> text-3: #8F949E;
+    out property <color> text: #F7F1E8;
+    out property <color> text-2: #BDB6AD;
+    out property <color> text-3: #A29C94;
     out property <color> text-off: #4F535B;
     // labels on control surfaces (kept as separate tokens from text for the pedal faces)
     out property <color> silk: #ECEDF0;
@@ -105,7 +105,7 @@ export global T {
     out property <length> h-sm: 28px;
     out property <length> h-md: 34px;
     out property <length> h-lg: 40px;
-    out property <length> bar-h: 56px;
+    out property <length> bar-h: 62px;
 
     /// block colour of BOOSTER, MOD, FX, DELAY, REVERB (summary LED order)
     public pure function fx(i: int) -> color {

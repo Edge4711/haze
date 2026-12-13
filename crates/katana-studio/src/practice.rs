@@ -288,6 +288,7 @@ impl PracticeCfg {
         ui.set_trainer_bars(self.bars);
         ui.set_trainer_target(self.target);
         ui.set_user_slot(self.slot as i32);
+        ui.set_user_slot_used(self.users[self.slot].iter().any(|&row| row != 0));
         ui.set_user_len(self.ulen[self.slot]);
         ui.set_kit_tune(self.tune);
         ui.set_kit_decay(self.decay);

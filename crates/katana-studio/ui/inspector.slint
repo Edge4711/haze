@@ -1,3 +1,4 @@
+import { AmpHead, AmpSwitch } from "amp-head.slint";
 // Parameter inspector for the block selected in the signal chain: the single place where
 // parameters are edited. One header row (identity, type, colour memory, tabs, power), then
 // the parameters on a grid of encoders. Cell positions come precomputed from Rust (col / py).
@@ -33,6 +34,7 @@ component BigKnob inherits Rectangle {
     in property <ParamRow> p;
     in property <color> accent;
     /// size factor: 1 on the generic grid, larger on the amp head row
+    in property <color> ink: transparent;
     in property <float> k: 1;
     callback changed(int);
     property <bool> typing;
@@ -55,7 +57,21 @@ component BigKnob inherits Rectangle {
         width: 64 * u;
         height: 64 * u;
         // LED ring: 21 segments, bipolar params light from the centre detent
-        for d[i] in 21: Rectangle {
+        if root.ink != transparent: Rectangle {
+            for i in 21: Path {
+                property <angle> a: (-135 + i * 13.5) * 1deg;
+                property <float> radius: mod(i, 5) == 0 ? 26 : 28;
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 64;
+                viewbox-height: 64;
+                stroke: root.ink;
+                stroke-width: mod(i, 5) == 0 ? 1.8px : 1px;
+                MoveTo { x: 32 + radius * Math.sin(a); y: 32 - radius * Math.cos(a); }
+                LineTo { x: 32 + 31 * Math.sin(a); y: 32 - 31 * Math.cos(a); }
+            }
+        }
+        for d[i] in (root.ink == transparent ? 21 : 0): Rectangle {
             property <angle> da: (-135 + i * 13.5) * 1deg;
             property <float> f: i / 20;
             property <bool> lit: f >= root.lo-t - 0.026 && f <= root.hi-t + 0.026;
@@ -98,9 +114,19 @@ component BigKnob inherits Rectangle {
             width: 44 * root.u;
             height: 44 * root.u;
             border-radius: 22 * root.u;
-            background: @linear-gradient(145deg, #FFFFFF 0%, T.knob-metal.brighter(0.6) 22%, T.knob-metal.darker(0.2) 55%, T.knob-metal.darker(0.8) 100%);
+            background: root.ink != transparent ? @linear-gradient(150deg, #877763, #322b25, #100e0c)
+                : @linear-gradient(145deg, #FFFFFF 0%, T.knob-metal.brighter(0.6) 22%, T.knob-metal.darker(0.2) 55%, T.knob-metal.darker(0.8) 100%);
             border-width: 1px;
             border-color: T.black.with-alpha(0.7);
+        }
+        for i in (root.ink != transparent ? 28 : 0): Rectangle {
+            property <angle> a: i * 360deg / 28;
+            x: (29.5 + 20 * Math.sin(a)) * root.u;
+            y: (29.5 - 20 * Math.cos(a)) * root.u;
+            width: 5 * root.u;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: @linear-gradient(150deg, #62574a, #26211c, #100e0b);
         }
         // groove between skirt and cap: dark, with the light falling the other way
         Rectangle {
@@ -118,10 +144,12 @@ component BigKnob inherits Rectangle {
             width: 35 * root.u;
             height: 35 * root.u;
             border-radius: 17.5 * root.u;
-            background: @linear-gradient(145deg, T.knob-cap.brighter(2.2) 0%, T.knob-cap.brighter(0.5) 38%, T.knob-cap 62%, T.knob-cap.darker(0.7) 100%);
+            background: root.ink != transparent ? @linear-gradient(145deg, #685e52, #2b2723, #131210, #35302a)
+                : @linear-gradient(145deg, T.knob-cap.brighter(2.2) 0%, T.knob-cap.brighter(0.5) 38%, T.knob-cap 62%, T.knob-cap.darker(0.7) 100%);
         }
         // specular highlight, upper left
         Rectangle {
+            visible: root.ink == transparent;
             x: 19 * root.u;
             y: 16.5 * root.u;
             width: 17 * root.u;
@@ -140,7 +168,7 @@ component BigKnob inherits Rectangle {
             stroke: T.black.with-alpha(0.55);
             stroke-width: 3px * root.k;
             MoveTo { x: 32 + 6 * Math.sin((-135 + 270 * root.t) * 1deg); y: 32 - 6 * Math.cos((-135 + 270 * root.t) * 1deg); }
-            LineTo { x: 32 + 15 * Math.sin((-135 + 270 * root.t) * 1deg); y: 32 - 15 * Math.cos((-135 + 270 * root.t) * 1deg); }
+            LineTo { x: 32 + 18 * Math.sin((-135 + 270 * root.t) * 1deg); y: 32 - 18 * Math.cos((-135 + 270 * root.t) * 1deg); }
         }
         Path {
             width: 64 * root.u;
@@ -150,7 +178,7 @@ component BigKnob inherits Rectangle {
             stroke: ta.pressed ? root.accent : T.knob-pointer;
             stroke-width: 2.6px * root.k;
             MoveTo { x: 32 + 6 * Math.sin((-135 + 270 * root.t) * 1deg); y: 32 - 6 * Math.cos((-135 + 270 * root.t) * 1deg); }
-            LineTo { x: 32 + 15 * Math.sin((-135 + 270 * root.t) * 1deg); y: 32 - 15 * Math.cos((-135 + 270 * root.t) * 1deg); }
+            LineTo { x: 32 + 18 * Math.sin((-135 + 270 * root.t) * 1deg); y: 32 - 18 * Math.cos((-135 + 270 * root.t) * 1deg); }
         }
     }
     Text {
@@ -160,7 +188,7 @@ component BigKnob inherits Rectangle {
         text: p.name.to-uppercase();
         horizontal-alignment: center;
         overflow: elide;
-        color: active ? T.text : T.text-2;
+        color: ink != transparent ? ink : active ? T.text : T.text-2;
         font-family: T.display;
         font-size: 12px * Math.min(k, 1.1);
         font-weight: 600;
@@ -184,7 +212,7 @@ component BigKnob inherits Rectangle {
         text: p.display;
         horizontal-alignment: center;
         overflow: elide;
-        color: ta.pressed || active ? root.accent : T.text;
+        color: vta.has-hover ? T.text : ink != transparent ? ink : ta.pressed || active ? root.accent : T.text;
         font-family: T.mono;
         font-size: 12.5px * Math.min(k, 1.15);
         font-weight: 700;
@@ -257,7 +285,7 @@ component BigKnob inherits Rectangle {
     }
     if vta.has-hover && !root.typing: Tip {
         x: (parent.width - self.width) / 2;
-        y: 64 * u + 12px * Math.min(k, 1.15) + 26px;
+        y: 64 * u - self.height - 4px;
         text: "Click to type a value";
     }
     // after `ta` so these sit above the knob's touch area and get their own presses
@@ -330,11 +358,19 @@ component BigKnob inherits Rectangle {
 component RowCell inherits Rectangle {
     in property <ParamRow> p;
     in property <color> accent: T.accent;
+    in property <color> ink: transparent;
     in property <float> k: 1;
     callback changed(int);
     callback enum-request(length, length);
     height: 92px * k;
-    if p.is-switch: Pick {
+    if p.is-switch && ink != transparent: AmpSwitch {
+        y: 32px * root.k - self.height / 2 + 8px;
+        ink: root.ink;
+        label: p.name.to-uppercase();
+        on: p.value != 0;
+        flipped => { changed(p.value != 0 ? 0 : 1); }
+    }
+    if p.is-switch && ink == transparent: Pick {
         height: root.k > 1.2 ? 44px : T.h-md;
         min-width: root.k > 1.2 ? 108px : 0px;
         x: (parent.width - self.width) / 2;
@@ -392,37 +428,6 @@ component RowCell inherits Rectangle {
     }
 }
 
-component Caption inherits Silk { }
-
-/// Underline tab of the inspector header (as tall as the header, underline on its bottom edge).
-component SectionTab inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    callback clicked;
-    width: lbl.preferred-width + 28px;
-    lbl := Text {
-        x: 14px;
-        text: root.text;
-        vertical-alignment: center;
-        color: root.active || ta.has-hover ? T.text : T.text-2;
-        font-family: T.display;
-        font-size: 13px;
-        font-weight: root.active ? 700 : 600;
-        letter-spacing: 0.8px;
-    }
-    if root.active: Rectangle {
-        x: 14px;
-        y: parent.height - 3px;
-        width: parent.width - 28px;
-        height: 3px;
-        background: root.active ? T.accent : transparent;
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
 
 component SegGroup inherits Rectangle {
     height: T.h-md;
@@ -432,8 +437,7 @@ component SegGroup inherits Rectangle {
     }
 }
 
-/// Amp tab header: mutually exclusive amp types (VARIATION sits inside the selected one, the
-/// type it modifies), then the full model list (the 5 panel types are shortcuts into those 33 models).
+/// Fixed model positions keep the next voicing under the pointer when switching.
 component AmpTypeBand inherits Rectangle {
     in property <int> family;
     /// KATANA Gen 3: PUSHED is a real amp type (family 5) and there are six types, no model list
@@ -457,61 +461,140 @@ component AmpTypeBand inherits Rectangle {
     ];
 
     HorizontalLayout {
-        spacing: 24px;
-        VerticalLayout {
+        spacing: 16px;
+        Rectangle {
             horizontal-stretch: 1;
-            spacing: 8px;
+            border-radius: 9px;
+            background: #0c0b0a;
+            border-width: 1px;
+            border-color: T.edge-hi;
             HorizontalLayout {
-                spacing: 12px;
-                Caption { text: "AMP TYPE"; }
-                Rectangle { horizontal-stretch: 1; }
-            }
-            // one recessed well, the types are segments in it; the chosen one is tinted
-            Rectangle {
-                height: 44px;
-                border-radius: 12px;
-                background: T.shade;
-                border-width: 1px;
-                border-color: T.edge;
-                HorizontalLayout {
-                    padding: 4px;
-                    spacing: 2px;
-                    for v in types: Rectangle {
-                        horizontal-stretch: 1;
-                        min-width: tp.natural-w;
-                        tp := Pick {
-                            width: parent.width;
-                            height: parent.height;
-                            segment: true;
-                            text: v.n.to-uppercase();
-                            bars: v.g;
-                            tint: root.accent;
-                            active: dsp-voicing >= 0 ? v.d == dsp-voicing : v.f >= 0 && v.f == family;
-                            enabled: v.f >= 0 || !T.hw;
-                            // PC-only voicings carry the engine tag instead of a line of explanation
-                            hint: "PC engine only";
-                            chip: self.active && v.f >= 0;
-                            chip-on: root.variation;
-                            chip-clicked => { variation-toggled(!variation); }
-                            clicked => {
-                                if v.f >= 0 { family-picked(v.f); } else { dsp-voicing-picked(v.d); }
+                padding: 4px;
+                spacing: 3px;
+                for v in types: Rectangle {
+                    property <bool> current: root.dsp-voicing >= 0 ? v.d == root.dsp-voicing : v.f >= 0 && v.f == root.family;
+                    property <bool> available: v.f >= 0 || !T.hw;
+                    horizontal-stretch: 1;
+                    min-width: 106px;
+                    border-radius: 6px;
+                    background: current ? @linear-gradient(180deg, #f8e9d1, #d6bd9c)
+                        : select.has-hover ? T.fill-hover : transparent;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        if v.f >= 0 || !T.hw: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 18px;
+                                height: 13px;
+                                for j in 5: Rectangle {
+                                    x: j * 4px;
+                                    y: parent.height - self.height;
+                                    width: 2px;
+                                    height: 3px + j * 2.5px;
+                                    border-radius: 1px;
+                                    background: j <= v.g ? (current ? #382b1d : T.drive(v.g)) : (current ? #ad987c : #403d39);
+                                }
                             }
                         }
+                        Text {
+                            text: v.n;
+                            color: current ? #211b15 : available ? T.text : T.text-3;
+                            font-size: 13px;
+                            font-weight: current ? 800 : 600;
+                            vertical-alignment: center;
+                        }
+                        if !available: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 24px;
+                                height: 16px;
+                                background: #233039;
+                                border-radius: 4px;
+                                Text { text: "PC"; color: #a4d6e2; font-size: 10px; font-weight: 700; }
+                            }
+                        }
+                    }
+                    select := TouchArea {
+                        mouse-cursor: available ? pointer : not-allowed;
+                        clicked => {
+                            if v.f >= 0 { family-picked(v.f); }
+                            else if !T.hw { dsp-voicing-picked(v.d); }
+                        }
+                    }
+                    if select.has-hover && !available: Tip {
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height + 8px;
+                        text: "Switch to PC mode to use " + v.n;
                     }
                 }
             }
         }
-        VerticalLayout {
-            horizontal-stretch: 0;
-            spacing: 8px;
-            Caption { text: " "; }
-            Pick {
-                height: 44px;
-                text: root.off-panel ? root.model.to-uppercase() : root.gen3 ? "ALL 6 TYPES" : "ALL 33 MODELS";
-                max-width: 220px;
-                active: root.off-panel;
-                tint: root.accent;
- led: root.accent;
+        Rectangle {
+            width: 122px;
+            property <bool> available: root.family >= 0 && root.dsp-voicing < 0;
+            property <bool> checked: available && root.variation;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 9px;
+                Text {
+                    text: "Variation";
+                    color: !available ? T.text-3 : toggle.has-hover || checked ? T.text : T.text-2;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 34px;
+                        height: 19px;
+                        border-radius: 10px;
+                        background: checked ? T.accent : T.well;
+                        border-width: 1px;
+                        border-color: toggle.has-hover && available ? T.accent : T.edge-hi;
+                        Rectangle {
+                            width: 13px;
+                            height: 13px;
+                            border-radius: 7px;
+                            x: checked ? 18px : 3px;
+                            background: checked ? T.accent-ink : available ? T.text-2 : T.text-off;
+                            animate x { duration: 110ms; }
+                        }
+                    }
+                }
+            }
+            toggle := TouchArea {
+                mouse-cursor: available ? pointer : not-allowed;
+                clicked => { if available { root.variation-toggled(!root.variation); } }
+            }
+        }
+        Rectangle {
+            width: 160px;
+            border-radius: T.r;
+            background: models.has-hover ? T.fill-hover : T.fill;
+            border-width: 1px;
+            border-color: T.edge-hi;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 12px;
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.off-panel ? root.model : root.gen3 ? "All 6 types" : "All 33 models";
+                    color: root.off-panel ? root.accent : T.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Icon { d: Icons.chevron-down; size: 16px; tint: T.accent; }
+                }
+            }
+            models := TouchArea {
+                mouse-cursor: pointer;
                 clicked => { model-request(self.absolute-position.x, self.absolute-position.y + self.height); }
             }
         }
@@ -564,31 +647,32 @@ export component Inspector inherits Rectangle {
     callback dsp-voicing-picked(int);
 
     property <color> accent: hue.brighter(0.35);
-    property <length> head-h: tight ? 56px : 68px;
-    /// short window: tighter gaps above the type band / knob grid and under the last row
-    property <length> top-gap: tight && band ? 6px : 20px;
-    property <length> row-gap: tight && band ? 12px : 24px;
-    property <length> tail-gap: tight && band ? 14px : 48px;
+    property <length> head-h: tight ? 52px : 60px;
+    property <length> row-gap: 32px;
+    property <length> tail-gap: 48px;
     property <length> pad: 24px;
     property <length> cw: Math.min((self.width - 2 * pad) / cols, head-row ? 184px : 180px);
-    /// head-row knob size: up to 1.6×, bounded by the column width and by the height left
-    /// under the type band (row starts 64px below it, 92px tall at 1×)
-    property <float> k: head-row
-        ? Math.max(1, Math.min(1.85, cw / 100px, (self.height - head-h - band-h - 64px - 16px) / 92px))
-        : 1;
+    // Give the controls priority over the grille on short windows.
+    property <length> available: self.height - head-h - band-h;
+    property <length> grille: available < 226px ? 0px : Math.min(self.width / 8, (available - 136px) * 0.72);
+    property <length> plate: Math.max(148px, available - grille);
+    property <bool> single-row: !head-row && params-h == 108;
+    property <float> k: band ? clamp(Math.min(cw / 80px, (plate - 56px) / 92px), 1, 1.95)
+        : head-row ? Math.max(1, Math.min(1.85, cw / 100px, (available - 80px) / 92px))
+        : single-row ? clamp(Math.min(cw / 100px, (available - 48px) / 108px), 1, 1.65) : 1;
     /// head row on a tall dock: type band + row (caption 40px + knobs) sit centred under the
     /// header instead of leaving one empty block at the bottom
-    property <length> free-h: Math.max(0px, self.height - head-h - (band-h + params-h * 1px * (head-row ? k : 1) + tail-gap));
+    property <length> free-h: Math.max(0px, self.height - head-h - (band-h + params-h * 1px * k + tail-gap));
     /// the free height is spread over the gaps instead of one empty block at the foot: the amp
     /// head row (type band, then knobs) takes most of it, a plain grid a smaller share
     property <length> row-off: free-h * (head-row ? 0.3 : 0.12);
-    property <length> knob-off: free-h * (head-row ? 0.62 : 0.3);
+    property <length> knob-off: free-h * (head-row ? 0.62 : 0.5);
     /// left edge of the grid (and of the EQ / delay band above it): centred
     property <length> gx: (self.width - cols * cw) / 2;
     property <bool> band: is-amp && section == 0;
     /// short window: the EQ curve gives up height so more of the knobs show without scrolling
     property <bool> tight: self.height < 480px;
-    property <length> band-h: band ? (tight ? 48px : 96px) : extra == 1 ? (tight ? 120px : 168px) : extra == 2 ? 74px : 0px;
+    property <length> band-h: band ? 60px : extra == 1 ? (tight ? 120px : 168px) : extra == 2 ? 74px : 0px;
 
     border-radius: T.r-card;
     clip: true;
@@ -601,6 +685,7 @@ export component Inspector inherits Rectangle {
 
     // ------------------------------------------------ header row
     HorizontalLayout {
+        z: 3;
         x: 0;
         y: 0;
         width: parent.width;
@@ -707,15 +792,32 @@ export component Inspector inherits Rectangle {
                 }
             }
         }
-        // section tabs: same underline language as the top bar, right after the title
+        // A single baseline separates navigation from the hardware controls.
         if sections.length > 1: HorizontalLayout {
             horizontal-stretch: 0;
-            spacing: 4px;
-            Rectangle { width: 14px; }
-            for sct[i] in sections: SectionTab {
-                text: sct.to-uppercase();
-                active: i == section;
-                clicked => { section-picked(i); }
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 1px; height: 24px; background: T.edge-hi; }
+            }
+            for sct[i] in sections: Rectangle {
+                width: label.preferred-width + 28px;
+                label := Text {
+                    text: root.is-amp && i == 0 ? "Controls" : sct;
+                    color: i == root.section ? T.accent : tab.has-hover ? T.text : T.text-2;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+                if i == root.section: Rectangle {
+                    y: parent.height - 3px;
+                    height: 3px;
+                    border-radius: 2px;
+                    background: T.accent;
+                }
+                tab := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.section-picked(i); }
+                }
             }
         }
         Rectangle { horizontal-stretch: 1; }
@@ -732,7 +834,7 @@ export component Inspector inherits Rectangle {
                 clicked => { toggle(!root.on); }
             }
         }
-        if !has-sw: HorizontalLayout {
+        if !has-sw && !root.is-amp: HorizontalLayout {
             horizontal-stretch: 0;
             spacing: 8px;
             VerticalLayout { alignment: center; Lamp { size: 9px; c: T.led-green; lit: true; } }
@@ -751,33 +853,44 @@ export component Inspector inherits Rectangle {
         Rectangle { y: 1px; height: 1px; background: T.fill-hover; }
     }
 
+    if band: AmpTypeBand {
+        x: pad;
+        z: 2;
+        y: root.head-h + 8px;
+        width: parent.width - 2 * pad;
+        height: 44px;
+        family: amp-family;
+        variation: amp-var;
+        gen3: root.gen3;
+        dsp-voicing: root.dsp-voicing;
+        model: root.subtitle;
+        accent: T.accent;
+        model-request(x, y) => {
+            root.anchor-x = x;
+            root.anchor-y = y;
+            root.type-request();
+        }
+        family-picked(f) => { root.family-picked(f); }
+        variation-toggled(v) => { root.variation-toggled(v); }
+        dsp-voicing-picked(v) => { root.dsp-voicing-picked(v); }
+    }
+
     // ------------------------------------------------ parameters
     fl := Flickable {
         x: 0;
-        y: head-h;
+        y: head-h + (root.band ? root.band-h : 0px);
         width: parent.width;
-        height: parent.height - head-h;
-        content-height: band-h + params-h * 1px * (head-row ? root.k : 1) + root.tail-gap;
-        if band: AmpTypeBand {
-            x: pad;
-            // moves with the head row: type band and knobs read as one block
-            y: root.top-gap + root.row-off;
-            width: parent.width - 2 * pad;
-            height: root.tight ? 58px : 66px;
-            family: amp-family;
-            variation: amp-var;
-            gen3: root.gen3;
-            dsp-voicing: dsp-voicing;
-            model: root.subtitle;
-            accent: root.accent;
-            model-request(x, y) => {
-                root.anchor-x = x;
-                root.anchor-y = y;
-                root.type-request();
-            }
-            family-picked(f) => { root.family-picked(f); }
-            variation-toggled(v) => { root.variation-toggled(v); }
-            dsp-voicing-picked(v) => { root.dsp-voicing-picked(v); }
+        height: parent.height - self.y;
+        content-height: band ? root.grille + root.plate : band-h + params-h * 1px * root.k + root.tail-gap;
+        head := AmpHead {
+            visible: root.band;
+            x: 10px;
+            y: 0;
+            width: parent.width - 20px;
+            height: root.grille + root.plate;
+            grille: root.grille;
+            family: root.amp-family;
+            voice: root.dsp-voicing;
         }
         if extra == 1: Rectangle {
             x: root.gx;
@@ -883,7 +996,8 @@ export component Inspector inherits Rectangle {
         }
         for p[i] in params: Rectangle {
             x: root.gx + p.col * root.cw;
-            y: root.row-gap + band-h + root.knob-off + p.py * 1px;
+            y: root.band ? root.grille + (root.plate - self.height + 22px) / 2
+                : root.row-gap + band-h + root.knob-off + p.py * 1px;
             width: p.span * root.cw;
             height: 92px * root.k;
             if p.show-group && p.gw <= 0: Text {
@@ -896,28 +1010,30 @@ export component Inspector inherits Rectangle {
             }
             // head row: silk caption centred over its group, with a hairline bracket
             if p.show-group && p.gw > 0: Rectangle {
-                x: 6px + p.goff * root.cw;
+                x: (root.band ? 16px : 6px) + p.goff * root.cw;
                 y: -30px;
-                width: p.gw * root.cw - 12px;
+                width: p.gw * root.cw - (root.band ? 32px : 12px);
                 height: 16px;
                 // faceplate is textured: two hairlines either side of the caption, no fill behind it
                 property <length> side: Math.max(0px, (self.width - cap.preferred-width) / 2 - 10px);
-                Rectangle { x: 0; y: parent.height / 2; width: side; height: 1px; background: T.silk-2.with-alpha(0.35); }
-                Rectangle { x: parent.width - side; y: parent.height / 2; width: side; height: 1px; background: T.silk-2.with-alpha(0.35); }
-                cap := Silk { text: p.group.to-uppercase(); horizontal-alignment: center; vertical-alignment: center; }
+                Rectangle { x: 0; y: parent.height / 2; width: side; height: 1px; background: (root.band ? head.ink : T.silk-2).with-alpha(0.35); }
+                Rectangle { x: parent.width - side; y: parent.height / 2; width: side; height: 1px; background: (root.band ? head.ink : T.silk-2).with-alpha(0.35); }
+                cap := Silk { color: root.band ? head.ink : T.silk-2; text: p.group.to-uppercase(); horizontal-alignment: center; vertical-alignment: center; }
             }
             if !p.is-enum && !p.is-switch: BigKnob {
                 width: parent.width;
                 p: p;
                 k: root.k;
-                accent: root.accent;
+                ink: root.band ? head.ink : transparent;
+                accent: root.band ? T.accent : root.accent;
                 changed(v) => { param(i, v); }
             }
             if p.is-enum || p.is-switch: RowCell {
                 width: parent.width;
                 p: p;
                 k: root.k;
-                accent: root.accent;
+                ink: root.band ? head.ink : transparent;
+                accent: root.band ? T.accent : root.accent;
                 changed(v) => { param(i, v); }
                 enum-request(x, y) => {
                     root.anchor-x = x;
@@ -930,7 +1046,7 @@ export component Inspector inherits Rectangle {
     // the body scrolls when the window is short: a thumb and a fade at the foot say so
     if fl.content-height > fl.height + 1px: Rectangle {
         x: parent.width - 9px;
-        y: head-h + 4px + (fl.height - 8px) * (-fl.content-y / fl.content-height);
+        y: fl.y + 4px + (fl.height - 8px) * (-fl.content-y / fl.content-height);
         width: 4px;
         height: (fl.height - 8px) * fl.height / fl.content-height;
         border-radius: T.r-xs;

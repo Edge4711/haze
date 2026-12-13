@@ -1,8 +1,4 @@
-// Fretboard of the tuner page (NECK mode): rosewood board (tiled bitmap from katana-art),
-// nickel frets, pearl inlays, strings of the chosen tuning, and the note dots Rust computes:
-// the key's scale, and the note being played lit in the tuner colour.
-// Static apart from the dots: a new scale or a new played note repaints only the dots that
-// change; nothing animates on its own.
+// The macro texture and the interactive markers share the same fret layout.
 import { T } from "theme.slint";
 
 /// One marked position. `string` 0 is the lowest string (drawn at the bottom, as in tab),
@@ -17,7 +13,7 @@ export struct NeckDot {
     deg: string,
 }
 
-/// One note of the chosen scale, for the tiles under the neck.
+/// One note of the chosen scale, for the scale selector.
 export struct NeckNote {
     name: string,
     deg: string,
@@ -35,194 +31,210 @@ export component Neck inherits Rectangle {
     /// what the dots say: 0 note names, 1 intervals (1 b3 5), 2 nothing
     in property <int> label-mode: 0;
 
+    // 0 shows the whole board. Otherwise the five-fret window starts at first-fret.
+    in property <int> first-fret;
+    in property <int> degree: -1;
+    callback position-picked(int);
+    callback degree-picked(int);
+    pure function inside(f: int) -> bool {
+        return first-fret == 0 || (f >= first-fret && f < first-fret + 5);
+    }
+
     /// must match `neck::FRETS` in Rust
     property <int> frets: 22;
     property <int> n: max(1, strings.length);
-    // headstock side: string names, then the open-string column, then the nut
-    property <length> names-w: 26px;
-    property <length> open-w: 36px;
-    property <length> nut-w: 7px;
-    property <length> board-x: names-w + open-w + nut-w;
-    property <length> board-w: self.width - board-x - 6px;
-    property <length> numbers-h: 22px;
-    property <length> board-h: self.height - numbers-h;
-    /// gap between the board edge and the outer strings
-    property <length> edge: 15px;
-    property <length> pitch: (board-h - 2 * edge) / max(1, n - 1);
-
-    /// x of fret wire `f` (0 = nut). Real fret spacing narrows 2^(1/12) per fret; blended
-    /// with even spacing so the high frets stay wide enough for a dot.
+    // Source strips start and end on a fret crown. Reuse plain wood between
+    // frets so that the pearl markers can stay round at any viewport width.
+    property <[int]> edges: [0,60,99,253,422,588,750,902,1055,1207,1352,1492,1632,1762,1882,2172];
+    // Headstock, nut, 22 fret spaces, pickup.
+    property <[int]> strips: [0,1,2,3,4,6,7,9,3,6,4,10,7,9,6,10,4,7,3,9,10,6,7,13,14];
+    property <int> top: 78;
+    property <int> crop-h: 564 + (n - 6) * 77;
+    property <[int]> centres: [157,231,307,387,465,545];
+    property <length> board-h: min(self.height - 36px, self.width * (n == 4 ? 0.148 : 0.203));
+    property <length> start: (self.height - 36px - board-h) / 2;
+    // Reserve room for two-character intervals at the bridge. Blend the
+    // photographed proportions with uniform spacing, especially on laptops.
+    property <length> pitch: board-h * 74 / crop-h;
+    property <length> end-w: clamp(self.width * 0.092, 96px, 148px);
+    property <length> nut-width: round(end-w * 0.145 / 1px) * 1px;
+    property <length> span: self.width - 2 * end-w;
+    property <length> last-gap: span * (1 - natural(frets - 1));
+    property <float> blend: clamp((38px - last-gap) / max(1px, span / frets - last-gap), 0.26, 0.68);
+    pure function natural(f: int) -> float {
+        return (1 - Math.pow(2, -f / 12)) / (1 - Math.pow(2, -frets / 12));
+    }
     pure function wire(f: int) -> length {
-        return board-x + board-w * (0.72 * (1 - Math.pow(2, -f / 12)) / (1 - Math.pow(2, -frets / 12)) + 0.28 * f / frets);
+        if f < -1 { return 0px; }
+        if f == -1 { return round(end-w / 1px) * 1px - nut-width; }
+        if f > frets { return self.width; }
+        return round((end-w + span * (natural(f) * (1 - blend) + f / frets * blend)) / 1px) * 1px;
     }
-    /// centre x of the space a finger presses for fret `f` (0 = open string)
     pure function cell(f: int) -> length {
-        return f == 0 ? names-w + open-w / 2 : (wire(f - 1) + wire(f)) / 2;
+        return f == 0 ? (wire(-1) + 32px) / 2 : (wire(f - 1) + wire(f)) / 2;
     }
-    /// centre y of string `s` (0 = lowest, at the bottom)
     pure function sy(s: int) -> length {
-        return edge + (n - 1 - s) * pitch;
+        let row = n - 1 - s;
+        let delta = n == 4 ? (row == 0 ? 0 : row == 3 ? 2 : 1) : n == 7 && row >= 2 ? -1 : 0;
+        return start + board-h * (centres[row + delta] - 77 * delta - top) / crop-h;
+    }
+    pure function size(f: int) -> length {
+        let available = f == 0 ? wire(-1) - 32px : wire(f) - wire(f - 1);
+        return min(pitch - 5px, available - 9px, 32px);
     }
 
-    // ---------------------------------------------------------------- board
-    Rectangle {
-        x: root.board-x;
-        y: 0;
-        width: root.board-w;
+    // Cut halfway between strings, leaving the pickup poles attached to them.
+    property <[int]> cuts: n == 4 ? [0,117,270,410] : n == 7 ? [0,192,641] : [0,564];
+    for strip[index] in root.strips: Rectangle {
+        x: root.wire(index - 2);
+        width: root.wire(index - 1) - self.x;
+        y: root.start;
         height: root.board-h;
-        border-radius: T.r-sm;
-        // the tile covers it; the fill is what casts the shadow
-        background: T.ill-2a1a12;
+        for i in (root.cuts.length - 1): Image {
+            property <int> offset: root.cuts[i];
+            property <int> rows: root.cuts[i + 1] - offset;
+            x: 0;
+            y: root.board-h * offset / root.crop-h;
+            width: parent.width;
+            height: root.board-h * rows / root.crop-h;
+            source: @image-url("art/neck-macro.png");
+            source-clip-x: root.edges[strip];
+            source-clip-y: root.top + offset + i * (root.n == 4 ? 77 : -77);
+            source-clip-width: root.edges[strip + 1] - root.edges[strip];
+            source-clip-height: rows;
+            image-fit: fill;
+        }
+    }
+    for f[idx] in [3,5,7,9,12,12,15,17,19,21]: Rectangle {
+        width: clamp(root.pitch - 36px, 9px, 16px);
+        height: self.width;
+        x: root.cell(f) - self.width / 2;
+        property <int> gap: f == 12 ? (idx == 4 ? 0 : root.n - 2) : floor(root.n / 2) - 1;
+        y: (root.sy(gap) + root.sy(gap + 1)) / 2 - self.height / 2;
+        border-radius: T.r-pill;
         clip: true;
         Image {
+            source: @image-url("art/neck-macro.png");
+            source-clip-x: 644;
+            source-clip-y: 326;
+            source-clip-width: 48;
+            source-clip-height: 48;
             width: parent.width;
             height: parent.height;
-            source: @image-url("tex/rosewood.png");
-            horizontal-tiling: repeat;
-            vertical-tiling: repeat;
+            image-fit: fill;
         }
-        // rounded-edge shading: the board falls away at the top and bottom edges
-        Rectangle {
-            background: @linear-gradient(180deg, T.ill-00000066 0%, T.ill-00000000 14%, T.ill-00000000 86%, T.ill-00000080 100%);
-        }
-        // binding
-        Rectangle { y: 0; height: 2px; background: T.ill-d9cfbc; }
-        Rectangle { y: parent.height - 2px; height: 2px; background: T.ill-b9ae9a; }
     }
-
-    // inlays: single pearl dots, a pair at 12
-    for f in [3, 5, 7, 9, 15, 17, 19, 21]: Rectangle {
-        x: root.cell(f) - 7px;
-        y: root.board-h / 2 - 7px;
-        width: 14px;
-        height: 14px;
-        border-radius: T.r;
-        background: @radial-gradient(circle, T.ill-f4f1ea 0%, T.ill-cfc8bb 70%, T.ill-a39c90 100%);
-        opacity: 0.85;
-    }
-    for k in 2: Rectangle {
-        x: root.cell(12) - 7px;
-        y: root.edge + (root.board-h - 2 * root.edge) * (k == 0 ? 0.27 : 0.73) - 7px;
-        width: 14px;
-        height: 14px;
-        border-radius: T.r;
-        background: @radial-gradient(circle, T.ill-f4f1ea 0%, T.ill-cfc8bb 70%, T.ill-a39c90 100%);
-        opacity: 0.85;
-    }
-
-    // frets: nickel wire, lit edge left, shadow right
-    for f in root.frets: Rectangle {
-        x: root.wire(f + 1) - 1.5px;
-        y: 2px;
-        width: 3px;
-        height: root.board-h - 4px;
-        background: @linear-gradient(90deg, T.ill-8e9096 0%, T.ill-edeef0 40%, T.ill-9a9ca2 75%, T.ill-3a3b3f 100%);
-    }
-    // nut: bone
     Rectangle {
-        x: root.board-x - root.nut-w;
-        y: -2px;
-        width: root.nut-w;
-        height: root.board-h + 4px;
-        border-radius: T.r-xs;
-        background: @linear-gradient(90deg, T.ill-bfb7a6 0%, T.ill-f1ece0 45%, T.ill-d6cebd 100%);
+        y: root.start;
+        height: root.board-h;
+        background: @linear-gradient(90deg, #0007, #0d08052e 12%, #0d08052e 85%, #0001);
     }
-
-    // ---------------------------------------------------------------- strings
-    // wound strings (lower half of the set) darker and thicker
     for s[i] in root.strings: Rectangle {
-        property <bool> wound: i < root.n / 2;
-        property <length> th: 1px + (root.n - 1 - i) * 3px / max(1, root.n - 1);
-        // shadow on the board
-        Rectangle {
-            x: root.board-x;
-            y: root.sy(i) + th / 2 + 1px;
-            width: root.board-w;
-            height: 1px;
-            background: T.ill-00000070;
-        }
-        Rectangle {
-            x: root.names-w + 4px;
-            y: root.sy(i) - th / 2;
-            width: root.width - root.names-w - 10px;
-            height: th;
-            background: wound
-                ? @linear-gradient(180deg, T.ill-5e5850 0%, T.ill-d8d0c2 45%, T.ill-6b655c 100%)
-                : @linear-gradient(180deg, T.ill-707378 0%, T.ill-f2f3f5 45%, T.ill-7d8086 100%);
-        }
+        x: 4px;
+        y: root.sy(i) - self.height / 2;
+        width: 30px;
+        height: min(root.pitch - 2px, 23px);
+        background: #100e0ded;
+        border-radius: 4px;
         Text {
-            x: 0;
-            y: root.sy(i) - self.height / 2;
-            width: root.names-w - 4px;
-            horizontal-alignment: right;
             text: s;
-            color: T.text-2;
             font-family: T.mono;
-            font-size: 12px;
+            font-size: 13px;
             font-weight: 700;
+            color: T.text;
         }
+    }
+    if root.first-fret > 0: Rectangle {
+        x: root.wire(root.first-fret - 1);
+        y: root.start;
+        width: root.wire(root.first-fret + 4) - self.x;
+        height: root.board-h;
+        background: @linear-gradient(180deg, #ff982b32, #ff982b0b 30%, #ff982b0b 70%, #ff982b32);
+        Rectangle { y: 0; height: 2px; background: T.accent; }
+        Rectangle { y: parent.height - 2px; height: 2px; background: T.accent; }
     }
 
     // ---------------------------------------------------------------- fret numbers
-    for f in root.frets: Text {
+    for f in root.frets: Rectangle {
         property <int> k: f + 1;
         property <bool> marked: k == 3 || k == 5 || k == 7 || k == 9 || k == 12 || k == 15 || k == 17 || k == 19 || k == 21;
-        x: root.cell(k) - 12px;
-        y: root.board-h + 6px;
-        width: 24px;
-        horizontal-alignment: center;
-        text: k;
-        color: marked ? T.text-2 : T.text-off;
-        font-family: T.mono;
-        font-size: 10px;
-        font-weight: marked ? 700 : 400;
+        x: root.wire(f);
+        y: root.start;
+        width: root.wire(k) - self.x;
+        height: root.board-h + 36px;
+        background: hit.has-hover ? T.accent.with-alpha(0.10) : transparent;
+        Rectangle {
+            y: root.board-h + 4px;
+            height: 32px;
+            border-radius: 4px;
+            background: hit.has-hover || (root.first-fret > 0 && root.inside(k)) ? T.accent.with-alpha(0.13) : transparent;
+            Text {
+                text: k;
+                color: hit.has-hover || (root.first-fret > 0 && root.inside(k)) ? T.accent : marked ? T.text : T.text-3;
+                font-family: T.mono;
+                font-size: 13px;
+                font-weight: marked ? 700 : 500;
+            }
+        }
+        hit := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.position-picked(root.first-fret == min(k, 18) ? 0 : min(k, 18)); }
+        }
     }
 
     // ---------------------------------------------------------------- scale dots
-    // the root is a solid ivory disc, the other scale notes dark discs with an ivory ring
+    // Live pitch is drawn separately so it remains visible outside either filter.
     for d in root.dots: Rectangle {
         property <bool> is-root: d.degree == 0;
-        property <length> sz: label-mode == 2 ? (is-root ? 18px : 12px) : (is-root ? 28px : 24px);
+        property <length> sz: min(root.size(d.fret), label-mode == 2 ? (is-root ? 20px : 14px) : 32px);
+        property <bool> shown: root.inside(d.fret) && (root.degree < 0 || d.degree == root.degree);
+        opacity: shown || dot-hit.has-hover ? 1 : 0.07;
         x: root.cell(d.fret) - sz / 2;
         y: root.sy(d.string) - sz / 2;
         width: sz;
         height: sz;
         border-radius: T.r-pill;
-        background: is-root ? T.accent : T.ill-16171be6;
-        border-width: is-root ? 0 : 1.5px;
-        border-color: T.accent.with-alpha(0.8);
+        background: is-root ? @linear-gradient(160deg, #ffca6b, #ff811a) : @linear-gradient(150deg, #36302b, #100f0e);
+        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: 3px;
+        drop-shadow-color: #000a;
+        border-width: 1.5px;
+        border-color: dot-hit.has-hover ? T.accent : is-root ? #ffe1aa : #f9e9cf;
+        dot-hit := TouchArea {
+            enabled: root.inside(d.fret);
+            mouse-cursor: pointer;
+            clicked => { root.degree-picked(d.degree); }
+        }
         if label-mode != 2: Text {
             text: label-mode == 1 ? d.deg : d.label;
-            color: is-root ? T.accent-ink : T.text;
-            font-size: is-root ? 12px : 11px;
+            color: is-root ? T.accent-ink : #fff6e8;
+            font-size: min(13px, parent.width * 0.5);
             font-weight: 700;
         }
     }
 
     // ---------------------------------------------------------------- the note being played
     for d in root.live: Rectangle {
-        x: root.cell(d.fret) - 22px;
-        y: root.sy(d.string) - 22px;
-        width: 44px;
-        height: 44px;
-        // glow
+        property <length> dia: root.size(d.fret) - 4px;
+        x: root.cell(d.fret) - self.width / 2;
+        y: root.sy(d.string) - self.height / 2;
+        width: dia + 6px;
+        height: self.width;
+        border-radius: T.r-pill;
+        border-width: 1.5px;
+        border-color: root.lit;
+        background: #100e0c;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: root.lit.with-alpha(0.65);
         Rectangle {
+            width: parent.dia;
+            height: self.width;
             border-radius: T.r-pill;
-            background: @radial-gradient(circle, root.lit.with-alpha(0.55) 0%, root.lit.with-alpha(0) 70%);
-        }
-        Rectangle {
-            x: 8px;
-            y: 8px;
-            width: 28px;
-            height: 28px;
-            border-radius: T.r-card;
             background: root.lit;
-            border-width: 2px;
-            border-color: T.ill-ffffffcc;
             Text {
-                text: d.label;
+                text: root.label-mode == 1 && d.deg != "" ? d.deg : d.label;
                 color: T.accent-ink;
-                font-size: 13px;
+                font-size: min(14px, parent.width * 0.5);
                 font-weight: 800;
             }
         }

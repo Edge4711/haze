@@ -2,7 +2,6 @@
 // terminals, cables, pedals, and the drag-to-reorder gap arithmetic.
 import { T } from "theme.slint";
 import { Icon, Icons } from "widgets.slint";
-import { Silk } from "gear.slint";
 import { Menu } from "parts.slint";
 import { PedalView, ChainNode, Wire, Pedal } from "rig.slint";
 import { ChainOpt } from "types.slint";
@@ -45,7 +44,9 @@ export component SignalChain inherits VerticalLayout {
     property <string> hint-text: !T.hints ? ""
         : hint-zone == 0 || hint-pedal < 0 || hint-pedal >= pedals.length
         ? "Click a block to edit it  ·  drag it to reorder"
-        : pedals[hint-pedal].title + ":  " + (
+        : pedals[hint-pedal].title
+            + (pedals[hint-pedal].type-name == "" ? "" : "  ·  " + pedals[hint-pedal].type-name)
+            + "  —  " + (
             hint-zone == 2 ? "drag up / down or scroll to turn a knob"
             : hint-zone == 3 ? (pedals[hint-pedal].on ? "click the footswitch to bypass" : "click the footswitch to switch it on")
             : pedals[hint-pedal].movable ? "click to edit  ·  drag to move in the chain" : "fixed in the chain  ·  click to edit");
@@ -54,17 +55,26 @@ export component SignalChain inherits VerticalLayout {
 
     // ---------- signal chain caption
     HorizontalLayout {
-        height: 22px;
+        height: 30px;
+        padding-left: 12px;
+        padding-right: 12px;
         spacing: 10px;
-        Silk {
-            text: "SIGNAL CHAIN";
+        VerticalLayout {
+            alignment: center;
+            Icon { d: "M3 9 H9 V15 H3 Z M15 9 H21 V15 H15 Z M9 12 H15"; size: 20px; tint: T.accent; }
+        }
+        Text {
+            text: "Signal chain";
+            color: T.text;
+            font-weight: 700;
+            font-size: 15px;
             vertical-alignment: center;
         }
         // current order (preset name when it matches one); opens the chain presets
         Rectangle {
             width: cn.preferred-width + 34px;
             border-radius: T.r-sm;
-            background: cna.has-hover ? T.hover : transparent;
+            background: cna.has-hover ? T.hover : T.panel;
             border-width: 1px;
             border-color: cna.has-hover ? T.line-hi : T.line;
             HorizontalLayout {
@@ -157,11 +167,18 @@ export component SignalChain inherits VerticalLayout {
 
     // ---------- signal chain
     deck := Rectangle {
-        height: ph + 50px;
+        height: ph + 32px;
         border-radius: T.r-card;
         clip: true;
-        // flat recessed tray: no texture, no shadows (the CPU renderer repaints all of it)
-        background: T.well;
+        background: @linear-gradient(180deg, #121211, #201e1c, #100f0e);
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: @image-url("tex/dots.png");
+            horizontal-tiling: repeat;
+            vertical-tiling: repeat;
+            opacity: 0.24;
+        }
         border-width: 1px;
         border-color: T.edge;
         Flickable {
@@ -175,7 +192,7 @@ export component SignalChain inherits VerticalLayout {
         height: parent.height;
         init => { root.board-w = self.width; }
         changed width => { root.board-w = self.width; }
-        property <length> py: (self.height - ph) / 2 + 2px;
+        property <length> py: (self.height - ph) / 2;
         // cables run between the side jacks
         property <length> wy: py + jack-y;
         ChainNode {

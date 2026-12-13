@@ -17,6 +17,8 @@ use std::process::Command;
 /// (name, extra args, env)
 const VIEWS: &[(&str, &[&str], &[(&str, &str)])] = &[
     ("rig", &[], &[("HAZE_FAKE_AMP", "1")]),
+    // Check that the disabled Modern model's hint clears the strip at minimum window size.
+    ("rig-model-hint", &["--size", "1280x780", "--hover", "875,470"], &[]),
     ("rig-eq", &["--tab", "5"], &[]),
     ("rig-delay", &["--tab", "8"], &[]),
     ("library", &[], &[("HAZE_PAGE", "1")]),
@@ -28,6 +30,7 @@ const VIEWS: &[(&str, &[&str], &[(&str, &str)])] = &[
     ("rig-katana", &[], &[("HAZE_SKIN", "1")]),
     ("tuner", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "4"), ("HAZE_FAKE_TUNER", "1")]),
     ("neck", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "7"), ("HAZE_FAKE_NECK", "1")]),
+    ("neck-position", &["--size", "1280x780"], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "7"), ("HAZE_FAKE_NECK", "1"), ("HAZE_CLICK", "380,592")]),
     ("pcfx", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "5")]),
     ("practice", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "6"), ("HAZE_FAKE_PRACTICE", "1")]),
     ("practice-amp", &[], &[("HAZE_PAGE", "6")]),
@@ -152,7 +155,7 @@ pub fn run(dir: &Path, update: bool) -> bool {
         let shot = tmp.join(format!("{name}.png"));
         let mut c = Command::new(&exe);
         c.arg("--png").arg(&shot).args(*args).env("KATANA_STUDIO_LIBRARY", &lib);
-        for k in ["HAZE_FAKE_AMP", "HAZE_PAGE", "HAZE_PICKER", "HAZE_LIVE", "HAZE_PC_MODE", "HAZE_SCALE", "HAZE_ADD", "HAZE_SKIN", "HAZE_FAKE_TUNER", "HAZE_FAKE_PRACTICE", "HAZE_PRACTICE", "HAZE_IR_LIB", "HAZE_T3K_KEY", "HAZE_T3K_CLIENT_ID", "HAZE_PRACTICE_TAB"] {
+        for k in ["HAZE_CLICK", "HAZE_FAKE_NECK", "HAZE_FAKE_AMP", "HAZE_PAGE", "HAZE_PICKER", "HAZE_LIVE", "HAZE_PC_MODE", "HAZE_SCALE", "HAZE_ADD", "HAZE_SKIN", "HAZE_FAKE_TUNER", "HAZE_FAKE_PRACTICE", "HAZE_PRACTICE", "HAZE_IR_LIB", "HAZE_T3K_KEY", "HAZE_T3K_CLIENT_ID", "HAZE_PRACTICE_TAB"] {
             c.env_remove(k);
         }
         c.envs(env.iter().copied());

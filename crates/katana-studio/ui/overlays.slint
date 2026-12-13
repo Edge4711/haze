@@ -1,10 +1,10 @@
 // Overlays that only depend on a handful of values: the value list, the settings card, the toast.
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { T } from "theme.slint";
-import { Label, Toggle } from "widgets.slint";
-import { Silk } from "gear.slint";
-import { Menu, Pick, SettingsRow } from "parts.slint";
+import { Btn, Label, Toggle } from "widgets.slint";
+import { Menu, Pick, Well } from "parts.slint";
 import { Opt } from "types.slint";
+import { DialogHeader, Modal } from "dialogs.slint";
 
 /// Value list (model, type, audio device, tuning...): centred over the window like the preset
 /// picker, titled with what is being chosen, closed by Esc or a click outside.
@@ -79,8 +79,47 @@ export component OptionsOverlay inherits Rectangle {
     }
 }
 
-/// Settings card: appearance and the PC engine's audio, one place.
-export component SettingsMenu inherits Menu {
+component PreferenceRow inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    height: 54px;
+    background: T.fill;
+    border-radius: T.r;
+    border-width: 1px;
+    border-color: T.edge;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Label { text: root.label; }
+            if root.detail != "": Text {
+                text: root.detail;
+                color: T.text-3;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: end;
+                spacing: 4px;
+                @children
+            }
+        }
+    }
+}
+
+/// Preferences shared by the toolbar and the PC audio shortcut.
+export component SettingsDialog inherits Modal {
+    card-w: min(680px, root.width - 32px);
+    card-h: min(156px + preferences.preferred-height, root.height - 32px);
+    in property <int> initial-section;
+    property <int> section: initial-section;
     in property <int> ui-scale;
     in property <string> audio-input;
     in property <string> audio-device;
@@ -103,128 +142,157 @@ export component SettingsMenu inherits Menu {
     callback audio-buffer-picked(int);
     callback audio-rate-picked(int);
     callback limiter-toggled(bool);
-    /// the card hides itself before a value list opens over it
-    callback close-requested;
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            reject
+        }
         VerticalLayout {
-            padding: 16px;
-            spacing: 8px;
-            Silk { text: "APPEARANCE"; }
-            SettingsRow {
-                label: "Look";
-                for k[i] in ["Studio", "Katana panel"]: Pick {
-                    text: k;
-                    active: i == T.skin;
-                    clicked => { skin-picked(i); }
-                }
+            padding: 24px;
+            spacing: 14px;
+            DialogHeader {
+                title: "Settings";
+                dismissed => { root.dismissed(); }
             }
-            SettingsRow {
-                label: "Pedal names";
-                for k[i] in ["Effect", "Slot"]: Pick {
-                    text: k;
-                    active: (i == 0) == T.effect-names;
-                    clicked => { effect-names-picked(i == 0); }
-                }
-            }
-            SettingsRow {
-                label: "Help hints";
-                VerticalLayout {
-                    alignment: center;
-                    Toggle {
-                        on: T.hints;
-                        toggled(v) => { hints-toggled(v); }
+            Well {
+                height: 42px;
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+                    for name[i] in ["Appearance", "PC audio", "Updates & privacy"]: Btn {
+                        text: name;
+                        compact: true;
+                        ghost: true;
+                        active: root.section == i;
+                        horizontal-stretch: 1;
+                        clicked => { root.section = i; scroll.content-y = 0px; }
                     }
                 }
             }
-            SettingsRow {
-                label: "Interface size";
-                for z in [100, 125, 150]: Pick {
-                    text: z + "%";
-                    active: z == ui-scale;
-                    clicked => { ui-scale-picked(z); }
-                }
-            }
-            SettingsRow {
-                label: "Updates";
-                VerticalLayout {
-                    alignment: center;
-                    Toggle {
-                        on: update-check;
-                        toggled(v) => { update-check-toggled(v); }
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                preferences := VerticalLayout {
+                    padding-right: 8px;
+                    spacing: 6px;
+                    alignment: start;
+                    if root.section == 0: PreferenceRow {
+                        label: "Look";
+                        detail: "Choose the Studio or Katana panel theme.";
+                        for k[i] in ["Studio", "Katana panel"]: Pick {
+                            text: k;
+                            active: i == T.skin;
+                            clicked => { skin-picked(i); }
+                        }
+                    }
+                    if root.section == 0: PreferenceRow {
+                        label: "Pedal names";
+                        detail: "Choose which name appears first on the pedal.";
+                        for k[i] in ["Effect", "Slot"]: Pick {
+                            text: k;
+                            active: (i == 0) == T.effect-names;
+                            clicked => { effect-names-picked(i == 0); }
+                        }
+                    }
+                    if root.section == 0: PreferenceRow {
+                        label: "Help hints";
+                        detail: "Show contextual help on the signal chain.";
+                        Toggle {
+                            on: T.hints;
+                            toggled(v) => { hints-toggled(v); }
+                        }
+                    }
+                    if root.section == 0: PreferenceRow {
+                        label: "Interface size";
+                        detail: "Scale text and controls across Haze Studio.";
+                        for z in [100, 125, 150]: Pick {
+                            text: z + "%";
+                            active: z == ui-scale;
+                            clicked => { ui-scale-picked(z); }
+                        }
+                    }
+                    if root.section == 1: Text {
+                        text: "Amp mode uses the Katana’s own audio path.";
+                        color: T.text-3;
+                        font-size: 12px;
+                        height: 24px;
+                        vertical-alignment: center;
+                    }
+                    if root.section == 1: PreferenceRow {
+                        label: "Guitar input";
+                        Pick {
+                            text: audio-input;
+                            max-width: 270px;
+                            clicked => { root.dismissed(); audio-device-request(true); }
+                        }
+                    }
+                    if root.section == 1: PreferenceRow {
+                        label: "Output";
+                        Pick {
+                            text: audio-device;
+                            max-width: 270px;
+                            clicked => { root.dismissed(); audio-device-request(false); }
+                        }
+                    }
+                    if root.section == 1: PreferenceRow {
+                        label: "Buffer";
+                        detail: "Smaller buffers reduce latency.";
+                        for b in [64, 128, 256]: Pick {
+                            text: b;
+                            active: b == audio-buffer;
+                            clicked => { audio-buffer-picked(b); }
+                        }
+                    }
+                    if root.section == 1: PreferenceRow {
+                        label: "Sample rate";
+                        for r in [48000, 96000]: Pick {
+                            text: (r / 1000) + " kHz";
+                            active: r == audio-rate;
+                            clicked => { audio-rate-picked(r); }
+                        }
+                    }
+                    if root.section == 1: PreferenceRow {
+                        label: "Limiter";
+                        detail: "Limit peaks at the PC engine output.";
+                        Toggle {
+                            on: limiter;
+                            toggled(v) => { limiter-toggled(v); }
+                        }
+                    }
+                    if root.section == 1: PreferenceRow {
+                        label: "Host";
+                        Text { text: audio-host; color: T.text; font-size: 12px; vertical-alignment: center; }
+                    }
+                    if root.section == 2: PreferenceRow {
+                        label: "Updates";
+                        detail: "Check for new versions automatically.";
+                        Toggle {
+                            on: update-check;
+                            toggled(v) => { update-check-toggled(v); }
+                        }
+                    }
+                    if root.section == 2 && new-version != "": PreferenceRow {
+                        label: "New version";
+                        Pick {
+                            text: "Download " + new-version;
+                            clicked => { update-download(); }
+                        }
+                    }
+                    if root.section == 2 && has-telemetry: PreferenceRow {
+                        label: "Usage ping";
+                        detail: "Send anonymous usage data.";
+                        Toggle {
+                            on: telemetry;
+                            toggled(v) => { telemetry-picked(v); }
+                        }
                     }
                 }
-            }
-            if new-version != "": SettingsRow {
-                label: "New version";
-                Pick {
-                    text: "Download " + new-version;
-                    clicked => { update-download(); }
-                }
-            }
-            if has-telemetry: SettingsRow {
-                label: "Usage ping";
-                VerticalLayout {
-                    alignment: center;
-                    Toggle {
-                        on: telemetry;
-                        toggled(v) => { telemetry-picked(v); }
-                    }
-                }
-            }
-            Rectangle { height: 8px; }
-            Silk { text: "PC ENGINE AUDIO"; }
-            SettingsRow {
-                label: "Guitar input";
-                Pick {
-                    text: audio-input;
-                    max-width: 200px;
-                    clicked => { root.close-requested(); audio-device-request(true); }
-                }
-            }
-            SettingsRow {
-                label: "Output";
-                Pick {
-                    text: audio-device;
-                    max-width: 200px;
-                    clicked => { root.close-requested(); audio-device-request(false); }
-                }
-            }
-            SettingsRow {
-                label: "Buffer";
-                for b in [64, 128, 256]: Pick {
-                    text: b;
-                    active: b == audio-buffer;
-                    clicked => { audio-buffer-picked(b); }
-                }
-            }
-            SettingsRow {
-                label: "Sample rate";
-                for r in [48000, 96000]: Pick {
-                    text: (r / 1000) + " kHz";
-                    active: r == audio-rate;
-                    clicked => { audio-rate-picked(r); }
-                }
-            }
-            SettingsRow {
-                label: "Limiter";
-                VerticalLayout {
-                    alignment: center;
-                    Toggle {
-                        on: limiter;
-                        toggled(v) => { limiter-toggled(v); }
-                    }
-                }
-            }
-            SettingsRow {
-                label: "Host";
-                Text { text: audio-host; color: T.text; font-size: 12px; vertical-alignment: center; }
-            }
-            Text {
-                text: "Amp mode uses the Katana's own audio path; these settings apply to the PC engine.";
-                wrap: word-wrap;
-                color: T.text-3;
-                font-size: 11px;
             }
         }
+    }
 }
 
 /// Short message at the bottom edge, with an optional action (Undo).

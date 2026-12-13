@@ -69,6 +69,13 @@ fn ui_flows() {
     assert_eq!(ui.get_pedals().row_data(amp as usize).unwrap().knobs.row_data(2).unwrap().norm, 1.0, "knob drag reaches the face");
     ui.invoke_revert();
 
+    // A compact effect keeps its switches beside its knobs without overlapping cells.
+    ui.invoke_pedal_clicked(pedal(&ui, "Booster"));
+    let booster = ui.get_insp_params().iter().collect::<Vec<_>>();
+    assert!(booster.iter().any(|p| p.is_switch));
+    assert!(booster.iter().all(|p| p.py == 0.0));
+    assert!(booster.windows(2).all(|pair| pair[0].col + pair[0].span as f32 <= pair[1].col));
+
     // ---- inspector knob: the row carries the saved value (double-click returns to it)
     ui.invoke_pedal_clicked(amp);
     let r0 = ui.get_insp_params().row_data(0).unwrap();
@@ -193,11 +200,14 @@ fn ui_flows() {
     assert_eq!(ui.get_drum_pattern(), haze_dsp::practice::USER as i32);
     assert_eq!(ui.get_user_slot(), 1);
     assert!((0..16).all(|st| cell(0, st) == 0), "U2 starts empty");
+    assert!(!ui.get_user_slot_used());
     ui.invoke_drum_cell(0, 2, -1);
     ui.invoke_drum_cell(0, 2, -1);
     assert_eq!(cell(0, 2), 3, "rest → normal → accent");
+    assert!(ui.get_user_slot_used());
     ui.invoke_drum_cell(0, 2, 0);
     assert_eq!(cell(0, 2), 0, "right-click clears");
+    assert!(!ui.get_user_slot_used());
     ui.invoke_user_len_picked(12);
     assert_eq!((ui.get_bar_len(), ui.get_drum_rows().row_data(0).unwrap().cells.row_count()), (12, 12));
     ui.invoke_drum_pattern_picked(3);
@@ -307,7 +317,8 @@ fn ui_flows() {
     ui.invoke_focus_keys();
     key(slint::platform::Key::F1, false);
     assert!(ui.get_show_keys(), "F1 reaches the key scope");
-    ui.set_show_keys(false);
+    key(slint::platform::Key::Escape, false);
+    assert!(!ui.get_show_keys(), "Escape dismisses the shortcut dialog");
     ui.invoke_pedal_clicked(0);
     let start = ui.get_pedal_selected();
     key(slint::platform::Key::RightArrow, false);
@@ -434,9 +445,13 @@ fn ui_flows() {
     // a page change from a focused text field takes the field away: the shortcuts keep the keyboard
     // (the preset name field in the 1600×1000 test window)
     ui.invoke_page_picked(0);
-    let position = slint::LogicalPosition::new(100.0, 95.0);
-    window.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
-    window.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
+    let click = |x: f32, y: f32| {
+        let position = slint::LogicalPosition::new(x, y);
+        window.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
+        window.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
+    };
+    let click_name = || click(260.0, 92.0);
+    click_name();
     chord(slint::platform::Key::Control, "2");
     assert!((1..=3).contains(&ui.get_page()), "Ctrl/Cmd+2 from the name field changes the page");
     chord(slint::platform::Key::Control, "k");
@@ -445,21 +460,16 @@ fn ui_flows() {
 
     // a field that commits on focus loss commits before a shortcut acts
     // (the preset name and the setlist title in the 1600×1000 test window)
-    let click = |x: f32, y: f32| {
-        let position = slint::LogicalPosition::new(x, y);
-        window.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
-        window.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
-    };
     ui.invoke_revert();
     ui.invoke_page_picked(0);
-    click(100.0, 95.0);
+    click_name();
     type_text("Q");
     chord(slint::platform::Key::Control, "2");
     assert!(ui.get_ed_name().contains('Q'), "the typed name survives Ctrl/Cmd+2: {}", ui.get_ed_name());
     ui.invoke_revert();
     ui.invoke_page_picked(0);
     assert!(!ui.get_ed_dirty());
-    click(100.0, 95.0);
+    click_name();
     type_text("W");
     chord(slint::platform::Key::Control, "s");
     let saved = ui.get_ed_name().to_string();
@@ -477,7 +487,7 @@ fn ui_flows() {
 
     // a page change that does not go through open-area (sub-nav, looper toggle) also keeps the shortcuts
     ui.invoke_page_picked(0);
-    click(100.0, 95.0);
+    click_name();
     ui.invoke_page_picked(6);
     chord(slint::platform::Key::Control, "k");
     assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after page-picked took the focused field away");

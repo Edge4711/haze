@@ -1,0 +1,99 @@
+import { T } from "theme.slint";
+
+// The physical finish follows the voicing. PC-only voices override the
+// underlying hardware family, which stays selected in the patch.
+export component AmpHead inherits Rectangle {
+    in property <int> family;
+    in property <int> voice;
+    in property <length> grille;
+    property <bool> modern: voice == 6;
+    property <bool> wood: voice < 0 && family == 0;
+    out property <bool> dark: modern || (voice < 0 && (family == 3 || family == 4));
+    out property <color> ink: dark ? #fff1d9 : #211810;
+    property <color> finish: modern ? #343940 : voice == 2 || family == 5 ? #c99472
+        : wood ? #dca875 : family == 2 ? #deb365 : family == 3 ? #403933
+        : family == 4 ? #75432e : #e6d2b9;
+    background: #15120f;
+    border-radius: 12px;
+    clip: true;
+    if root.grille > 0px: Image {
+        y: 0;
+        width: parent.width;
+        height: root.grille;
+        source: @image-url("art/haze-grille.png");
+        image-fit: fill;
+    }
+    Rectangle {
+        x: 5px;
+        y: root.grille;
+        width: parent.width - 10px;
+        height: parent.height - self.y - 6px;
+        border-radius: 7px;
+        clip: true;
+        background: root.finish;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.wood ? @image-url("tex/rosewood.png") : @image-url("tex/brushed.png");
+            opacity: root.wood ? 0.32 : 0.14;
+            image-fit: fill;
+        }
+        Rectangle {
+            background: @linear-gradient(180deg, #00000059 0%, #ffffff44 3%, #ffffff08 28%, #00000012 80%, #ffffff24 98%, #00000080 100%);
+        }
+        for i in 4: Rectangle {
+            x: i < 2 ? 9px : parent.width - 19px;
+            y: mod(i, 2) == 0 ? 9px : parent.height - 19px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: @linear-gradient(150deg, #fff4e3, #675848, #352c23);
+            Rectangle { width: 6px; height: 1px; background: #19130f; }
+        }
+    }
+}
+
+export component AmpSwitch inherits Rectangle {
+    in property <bool> on;
+    in property <color> ink;
+    in property <string> label;
+    callback flipped;
+    width: 78px;
+    height: 88px;
+    Text {
+        y: 0;
+        text: root.label;
+        font-size: 12px;
+        font-weight: 700;
+        color: root.ink;
+    }
+    Rectangle {
+        y: 33px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: @linear-gradient(150deg, #fff5dc, #786453, #2e261f, #f8e9d8);
+        border-width: 2px;
+        border-color: ta.has-hover ? T.accent : #584b3f;
+        Rectangle { width: 23px; height: 23px; border-radius: 12px; background: #171411; }
+        Rectangle {
+            y: root.on ? -9px : 12px;
+            animate y { duration: 90ms; }
+            width: 13px;
+            height: 31px;
+            border-radius: 7px;
+            background: @linear-gradient(90deg, #30251d, #d6bd9f, #fff8f1, #8b7967, #342c25);
+            Rectangle {
+                y: root.on ? 0px : 17px;
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: @linear-gradient(145deg, #fff6db, #8c7561, #31241b);
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.flipped(); }
+    }
+}

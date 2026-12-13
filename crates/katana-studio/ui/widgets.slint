@@ -208,7 +208,39 @@ export component Toggle inherits Rectangle {
     }
 }
 
+/// Single selection in a vertical browser. A fixed leading mark keeps titles aligned.
+export component BrowserItem inherits Rectangle {
+    in property <string> title;
+    in property <string> prefix;
+    in property <color> mark: transparent;
+    in property <bool> active;
+    callback clicked;
+    height: 36px;
+    border-radius: 6px;
+    background: active ? T.accent.with-alpha(0.13) : hit.has-hover ? T.fill-hover : transparent;
+    if active: Rectangle { x: 0; width: 3px; height: parent.height - 12px; background: T.accent; border-radius: 2px; }
+    if mark.alpha > 0: Rectangle { x: 14px; width: 9px; height: 9px; background: mark; border-radius: 5px; }
+    if prefix != "": Text {
+        x: 12px;
+        text: root.prefix;
+        font-family: T.mono;
+        font-size: 11px;
+        color: root.active ? T.accent : T.text-3;
+    }
+    Text {
+        x: root.prefix != "" ? 40px : root.mark.alpha > 0 ? 34px : 14px;
+        width: parent.width - self.x - 8px;
+        text: root.title;
+        font-size: 14px;
+        font-weight: root.active ? 700 : 550;
+        color: root.active ? T.accent : hit.has-hover ? T.text : T.text-2;
+        overflow: elide;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component SearchField inherits Rectangle {
+    in property <string> placeholder: "Search presets…";
     in-out property <string> text;
     out property <bool> focused: input.has-focus;
     /// Enter and Esc hand the keyboard back to the shortcuts (not wanted where Esc closes the dialog around the field)
@@ -250,7 +282,7 @@ export component SearchField inherits Rectangle {
         width: root.width - 40px;
         overflow: elide;
         visible: root.text == "" && !input.has-focus;
-        text: "Search presets…";
+        text: root.placeholder;
         color: T.text-3;
         font-size: 13px;
         vertical-alignment: center;

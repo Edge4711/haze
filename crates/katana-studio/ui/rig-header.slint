@@ -42,23 +42,75 @@ export component RigHeader inherits HorizontalLayout {
     /// give the global shortcuts the keyboard back (after a text field)
     callback focus-keys;
     height: 58px;
-    spacing: 12px;
+    spacing: 16px;
+    // Keep navigation stationary when the selected preset or its name changes.
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 184px;
+            height: 50px;
+            border-radius: T.r;
+            background: T.panel;
+            border-width: 1px;
+            border-color: T.edge-hi;
+            HorizontalLayout {
+                padding: 4px;
+                for i in 3: Rectangle {
+                    width: i == 1 ? 100px : 38px;
+                    border-radius: T.r-sm;
+                    background: nav.pressed ? T.fill-press : nav.has-hover ? T.fill-hover : transparent;
+                    if i != 1: Icon {
+                        d: i == 0 ? Icons.chevron-left : Icons.chevron-right;
+                        tint: nav.has-hover ? T.accent : T.text;
+                        size: 18px;
+                    }
+                    if i == 1: VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            Text { text: "Presets"; color: T.text; font-size: 13px; font-weight: 700; }
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { d: Icons.chevron-down; size: 13px; tint: T.accent; }
+                            }
+                        }
+                        Text {
+                            text: selected-index >= 0 ? (selected-index + 1) + " / " + tone-count : "Browse";
+                            color: T.text-2;
+                            horizontal-alignment: center;
+                            font-family: T.mono;
+                            font-size: 11px;
+                        }
+                    }
+                    nav := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if i == 1 { root.open-picker(); }
+                            else { root.tone-step(i - 1); }
+                        }
+                    }
+                }
+            }
+        }
+    }
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
-        spacing: 4px;
+        spacing: 1px;
         HorizontalLayout {
-            spacing: 10px;
+            spacing: 6px;
             // the name is a field: underline says so, Enter or leaving it commits, Esc cancels
             // (a one-item repeater re-creates the field when another preset loads)
             for nm in [ed-name]: Rectangle {
-                width: Math.max(120px, Math.min(ti.preferred-width + 20px, 520px));
-                height: 40px;
+                width: Math.max(120px, Math.min(ti.preferred-width + 20px, Math.min(520px, root.width * 0.34)));
+                height: 36px;
                 horizontal-stretch: 0;
                 Rectangle {
                     y: parent.height - 2px;
                     height: ti.has-focus ? 2px : 1px;
-                    background: ti.has-focus ? T.accent : T.line-hi;
+                    background: ti.has-focus ? T.accent : transparent;
                 }
                 ti := TextInput {
                     x: 0px;
@@ -66,9 +118,9 @@ export component RigHeader inherits HorizontalLayout {
                     height: 100%;
                     vertical-alignment: center;
                     text: nm;
-                    color: T.silk;
+                    color: T.text;
                     font-family: T.display;
-                    font-size: 30px;
+                    font-size: 26px;
                     font-weight: 700;
                     single-line: true;
                     accepted => {
@@ -112,83 +164,21 @@ export component RigHeader inherits HorizontalLayout {
                     clicked => { toggle-fav(); }
                 }
             }
-            // previous / next preset, next to the name they change
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 0;
-                HorizontalLayout {
-                    spacing: 2px;
-                    Btn {
-                        horizontal-stretch: 0;
-                        ghost: true;
-                        compact: true;
-                        icon: Icons.chevron-left;
-                        tip: "Previous preset";
-                        clicked => { tone-step(-1); }
-                    }
-                    if selected-index >= 0: VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: (selected-index + 1) + " / " + tone-count;
-                            color: T.text-3;
-                            font-family: T.mono;
-                            font-size: 12px;
-                        }
-                    }
-                    Btn {
-                        horizontal-stretch: 0;
-                        ghost: true;
-                        compact: true;
-                        icon: Icons.chevron-right;
-                        tip: "Next preset";
-                        clicked => { tone-step(1); }
-                    }
-                }
-            }
-            // quick preset picker window
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: bt.preferred-width + 36px;
-                    height: 28px;
-                    border-radius: T.r;
-                    background: bta.has-hover ? T.fill-hover : T.fill;
-                    border-width: 1px;
-                    border-color: T.edge;
-                    bt := Text {
-                        x: 12px;
-                        text: "BROWSE";
-                        color: T.silk-2;
-                        font-family: T.display;
-                        font-size: 13px;
-                        font-weight: 700;
-                        letter-spacing: 1px;
-                    }
-                    Icon {
-                        x: parent.width - 22px;
-                        d: Icons.chevron-down;
-                        size: 14px;
-                        tint: T.text-2;
-                    }
-                    bta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { open-picker(); }
-                    }
-                }
-            }
             Rectangle { horizontal-stretch: 1; }
         }
         HorizontalLayout {
             spacing: 8px;
             Text {
                 text: ed-amp-name;
-                color: T.text-2;
+                font-weight: 600;
+                color: T.accent-hi;
                 font-size: 13px;
                 vertical-alignment: center;
             }
             Text {
                 horizontal-stretch: 1;
-                text: "·   " + ed-fx-on + " of " + ed-fx-all + " effects on" + (ed-tags == "" ? "" : "   ·   #" + ed-tags);
+                overflow: elide;
+                text: "·   " + ed-fx-on + " / " + ed-fx-all + " effects active" + (ed-tags == "" ? "" : "   ·   #" + ed-tags);
                 color: T.text-2;
                 font-size: 13px;
                 vertical-alignment: center;
@@ -245,14 +235,16 @@ export component RigHeader inherits HorizontalLayout {
         horizontal-stretch: 0;
         Rectangle {
             horizontal-stretch: 0;
-            height: 32px;
+            height: 34px;
             width: ab.preferred-width + 6px;
             border-radius: T.r;
-            background: T.shade;
+            background: T.panel;
+            border-width: 1px;
+            border-color: T.edge-hi;
             ab := HorizontalLayout {
                 x: 3px;
                 y: 3px;
-                height: 26px;
+                height: 28px;
                 spacing: 2px;
                 Pick {
                     text: "A";

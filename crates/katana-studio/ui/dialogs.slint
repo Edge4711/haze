@@ -2,7 +2,7 @@ import { T } from "theme.slint";
 import { Btn, Label } from "widgets.slint";
 import { Slot } from "types.slint";
 import { NavItem } from "library.slint";
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Menu } from "parts.slint";
 
 /// Modal scrim + centred card; a click on the scrim cancels.
@@ -19,6 +19,31 @@ export component Modal inherits Rectangle {
         height: root.card-h;
         TouchArea { }
         @children
+    }
+}
+
+export component DialogHeader inherits HorizontalLayout {
+    in property <string> title;
+    callback dismissed;
+    height: 38px;
+    spacing: 12px;
+    Text {
+        text: root.title;
+        horizontal-stretch: 1;
+        font-family: T.display;
+        font-size: 24px;
+        font-weight: 700;
+        color: T.silk;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        Btn {
+            text: "Close";
+            compact: true;
+            tip: "Close (Esc)";
+            clicked => { root.dismissed(); }
+        }
     }
 }
 
@@ -281,8 +306,8 @@ component KeyCap inherits Rectangle {
 
 /// Every keyboard shortcut and mouse gesture on one card (F1 / ? button).
 export component KeysDialog inherits Modal {
-    card-w: 740px;
-    card-h: 404px;
+    card-w: min(820px, root.width - 32px);
+    card-h: min(574px, root.height - 32px);
     in property <string> mod-key: "Ctrl";
     in property <string> alt-key: "Alt";
     FocusScope {
@@ -297,52 +322,64 @@ export component KeysDialog inherits Modal {
         VerticalLayout {
             padding: 24px;
             spacing: 14px;
-            HorizontalLayout {
-                Text {
-                    horizontal-stretch: 1;
-                    text: "Shortcuts";
-                    font-family: T.display;
-                    font-size: 24px;
-                    font-weight: 700;
-                    color: T.silk;
-                }
-                KeyCap { text: "Esc"; }
+            DialogHeader {
+                title: "Shortcuts";
+                dismissed => { root.dismissed(); }
             }
-            HorizontalLayout {
-                spacing: 28px;
-                for col in [
-                    [{ k: [root.mod-key, "K"], d: "Find a preset" }, { k: [root.mod-key, "Z"], d: "Undo" }, { k: [root.mod-key, "Y"], d: "Redo (" + root.mod-key + "+Shift+Z too)" },
-                     { k: [root.mod-key, "1·2·3"], d: "Play / Library / Practice" }, { k: [root.mod-key, "S"], d: "Save the preset" }, { k: [root.mod-key, "L"], d: "Live view" }, { k: [root.mod-key, "I"], d: "IR library" },
-                     { k: ["Space"], d: "Play / stop the DI loop (PC engine)" }, { k: ["F1"], d: "This card" },
-                     { k: ["Dbl-click"], d: "Editor knob: type an exact value" }, { k: ["Backspace"], d: "Focused knob: back to the factory default" }],
-                    [{ k: ["Click"], d: "Pedal: open it in the editor" }, { k: ["Footswitch"], d: "Bypass / switch on" },
-                     { k: ["Drag", "↕"], d: "Knob on a pedal: turn it" }, { k: ["Scroll"], d: "Knob on a pedal: fine steps" },
-                     { k: ["Drag", "↔"], d: "Pedal: move it in the chain" }, { k: ["← →"], d: "Live view: previous / next" },
-                     { k: ["Dbl-click"], d: "Card or song: open on the Rig" },
-                     { k: ["←", "→"], d: "Rig: pick a block" }, { k: [root.alt-key, "← →"], d: "Rig: move the block" }, { k: ["Enter"], d: "Rig: bypass the block" },
-                     { k: ["1·2·3", "↑ ↓"], d: "Rig: pick a knob, turn it" }]
-                ]: VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 10px;
-                    for r in col: HorizontalLayout {
-                        height: 30px;
-                        spacing: 10px;
-                        HorizontalLayout {
-                            width: 112px;
+            ScrollView {
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    padding-right: 8px;
+                    spacing: 16px;
+                    for col[i] in [
+                        [{ k: [root.mod-key, "K"], d: "Find a preset" }, { k: [root.mod-key, "Z"], d: "Undo" }, { k: [root.mod-key, "Y"], d: "Redo (" + root.mod-key + "+Shift+Z too)" },
+                         { k: [root.mod-key, "1·2·3"], d: "Play / Library / Practice" }, { k: [root.mod-key, "S"], d: "Save the preset" }, { k: [root.mod-key, "L"], d: "Live view" }, { k: [root.mod-key, "I"], d: "IR library" },
+                         { k: ["Space"], d: "Play / stop the DI loop (PC engine)" }, { k: ["F1"], d: "This card" },
+                         { k: ["Dbl-click"], d: "Editor knob: type an exact value" }, { k: ["Backspace"], d: "Focused knob: back to the factory default" }],
+                        [{ k: ["Click"], d: "Pedal: open it in the editor" }, { k: ["Footswitch"], d: "Bypass / switch on" },
+                         { k: ["Drag", "↕"], d: "Knob on a pedal: turn it" }, { k: ["Scroll"], d: "Knob on a pedal: fine steps" },
+                         { k: ["Drag", "↔"], d: "Pedal: move it in the chain" }, { k: ["← →"], d: "Live view: previous / next" },
+                         { k: ["Dbl-click"], d: "Card or song: open on the Rig" },
+                         { k: ["←", "→"], d: "Rig: pick a block" }, { k: [root.alt-key, "← →"], d: "Rig: move the block" }, { k: ["Enter"], d: "Rig: bypass the block" },
+                         { k: ["1·2·3", "↑ ↓"], d: "Rig: pick a knob, turn it" }]
+                    ]: Rectangle {
+                        preferred-width: 0px;
+                        horizontal-stretch: 1;
+                        height: content.preferred-height;
+                        background: T.fill;
+                        border-color: T.edge;
+                        border-width: 1px;
+                        border-radius: T.r;
+                        content := VerticalLayout {
+                            padding: 12px;
                             spacing: 4px;
-                            alignment: start;
-                            for k in r.k: VerticalLayout {
-                                alignment: center;
-                                KeyCap { text: k; }
+                            Label {
+                                height: 24px;
+                                text: i == 0 ? "App & editor" : "Pedals & navigation";
+                                color: T.accent;
+                                vertical-alignment: center;
                             }
-                        }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: r.d;
-                            color: T.text-2;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                            wrap: word-wrap;
+                            for r in col: HorizontalLayout {
+                                height: 34px;
+                                spacing: 10px;
+                                HorizontalLayout {
+                                    width: 108px;
+                                    spacing: 4px;
+                                    alignment: start;
+                                    for k in r.k: VerticalLayout {
+                                        alignment: center;
+                                        KeyCap { text: k; }
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: r.d;
+                                    color: T.text-2;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
                         }
                     }
                 }

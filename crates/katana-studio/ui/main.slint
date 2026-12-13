@@ -50,7 +50,7 @@ import { Slot, Opt, ChainOpt } from "types.slint";
 import { Silk } from "gear.slint";
 import { TopBar, SubNav, SubItem } from "shell.slint";
 import { Panel, Lamp, BatToggle } from "gear.slint";
-import { Menu, SlotChip, Pick, Well, PillDivider, SettingsRow } from "parts.slint";
+import { Menu, SlotChip, Pick, Well, PillDivider } from "parts.slint";
 import { LibraryPage } from "page-library.slint";
 import { SetlistsPage } from "page-setlists.slint";
 import { StartersPage } from "page-starters.slint";
@@ -61,7 +61,7 @@ import { PcFxPage, PcCard, PcCtl } from "page-pcfx.slint";
 import { Picker } from "picker.slint";
 import { SlotPicker, ConfirmWrite, UnsavedDialog, ImportDialog, AddToSetlist, TagsDialog, KeysDialog, T3kSplash, T3kKeyDialog, TelemetryDialog } from "dialogs.slint";
 import { LiveView } from "live.slint";
-import { OptionsOverlay, SettingsMenu, Toast } from "overlays.slint";
+import { OptionsOverlay, SettingsDialog, Toast } from "overlays.slint";
 import { IrLibrary, IrRow } from "ir-library.slint";
 import { EmptyState } from "art.slint";
 
@@ -75,14 +75,11 @@ export component MainWindow inherits Window {
     preferred-width: 1680px;
     preferred-height: 1000px;
     min-width: 1280px;
-    // below ~1440px (the 1280px minimum, or 1920px at 150 %) the top bar tightens:
-    // icon without wordmark, closer spacing, shorter labels, narrower engine pill
-    // the PC engine has one tab more (PC FX), meters and the engine pill: measured, the full
-    // bar needs ~1830px there (compact tabs, meters and device picks fit 1280px)
-    // set from the window width by `changed`, not bound: the bar's own width needs feed back into it
-    property <bool> bar-compact: false;
-    init => { bar-compact = self.width < 1400px; }
-    changed width => { bar-compact = self.width < 1400px; }
+    // Snapshot the width outside layout evaluation: the wordmark affects the
+    // preferred bar width. PC mode needs extra room for meters and DI controls.
+    property <length> bar-width;
+    init => { bar-width = self.width; }
+    changed width => { bar-width = self.width; }
     min-height: 780px;
     background: T.chrome;
     default-font-family: "Adwaita Sans";
@@ -136,6 +133,7 @@ export component MainWindow inherits Window {
     in property <[string]> groove-names;
     in property <[string]> groove-names-b;
     in property <int> user-slot;
+    in property <bool> user-slot-used;
     in property <int> user-len: 16;
     in property <int> beat-steps: 4;
     in property <int> bar-group: 16;
@@ -464,7 +462,7 @@ export component MainWindow inherits Window {
     property <int> knob-sel: -1;
 
     /// true while a dialog or the Live view is open: the global shortcuts stay quiet
-    property <bool> modal-open: show-options || show-import || show-loop-import || show-tags || show-keys || show-unsaved || show-telemetry || show-t3k || show-t3k-key || show-ir-lib || show-slot-picker || show-picker || live-open || confirm-slot >= 0 || (add-tone >= 0 && add-tone < tones.length);
+    property <bool> modal-open: show-settings || show-options || show-import || show-loop-import || show-tags || show-keys || show-unsaved || show-telemetry || show-t3k || show-t3k-key || show-ir-lib || show-slot-picker || show-picker || live-open || confirm-slot >= 0 || (add-tone >= 0 && add-tone < tones.length);
 
     // a dialog that closes takes its focused element with it: give the shortcuts the keyboard back
     changed show-picker => { if !show-picker && !modal-open { keys.focus(); } }
@@ -486,39 +484,9 @@ export component MainWindow inherits Window {
     changed save-request => { save-now += 1; }
     changed save-now => { if ed-dirty { save(); } }
 
-    // settings: appearance and the PC engine's audio, one place
-    settings := PopupWindow {
-        x: root.width - 372px;
-        y: T.bar-h + 4px;
-        width: 360px;
-        height: 570px + (has-telemetry ? 34px : 0px) + (new-version != "" ? 34px : 0px);
-        close-policy: close-on-click-outside;
-        SettingsMenu {
-            ui-scale: ui-scale;
-            has-telemetry: has-telemetry;
-            telemetry: telemetry;
-            update-check: update-check;
-            new-version: new-version;
-            update-check-toggled(v) => { update-check-toggled(v); }
-            update-download => { settings.close(); update-download(); }
-            telemetry-picked(v) => { telemetry-picked(v); }
-            audio-input: audio-input;
-            audio-device: audio-device;
-            audio-buffer: audio-buffer;
-            audio-rate: audio-rate;
-            limiter: limiter;
-            audio-host: audio-host;
-            skin-picked(i) => { skin-picked(i); }
-            effect-names-picked(v) => { effect-names-picked(v); }
-            hints-toggled(v) => { hints-toggled(v); }
-            ui-scale-picked(z) => { ui-scale-picked(z); }
-            audio-device-request(inp) => { audio-device-request(inp); }
-            audio-buffer-picked(b) => { audio-buffer-picked(b); }
-            audio-rate-picked(r) => { audio-rate-picked(r); }
-            limiter-toggled(v) => { limiter-toggled(v); }
-            close-requested => { settings.close(); }
-        }
-    }
+    property <bool> show-settings;
+    property <int> settings-section;
+    changed show-settings => { if !show-settings && !modal-open { keys.focus(); } }
 
     // Shortcuts: the scope is the parent of the window content, so keys reach it from every focused element.
     keys := FocusScope {
@@ -615,7 +583,7 @@ export component MainWindow inherits Window {
             TopBar {
                 z: 10; // its tooltips hang over the page below
                 area: root.area;
-                compact: root.bar-compact;
+                compact: root.bar-width < (hw-mode ? 1400px : 1540px);
                 library-count: nav.length > 1 ? nav[1].count : "";
                 has-selection: has-selection;
                 ed-name: ed-name;
@@ -638,9 +606,9 @@ export component MainWindow inherits Window {
                 mode-picked(h) => { mode-picked(h); }
                 connect => { connect(); }
                 di-toggled(on) => { di-toggled(on); }
-                audio-settings => { settings.show(); }
+                audio-settings => { settings-section = 1; show-settings = true; }
                 keys => { show-keys = true; }
-                settings => { settings.show(); }
+                settings => { settings-section = 0; show-settings = true; }
             }
             // ================================================= sub-navigation: the pages of the area
             // the amp rig has one page only while the PC engine is off: nothing to choose
@@ -670,7 +638,7 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 // ============================================= stage: tone header + signal chain
                 stage := Rectangle {
-                    property <length> deck-h: 326px;
+                    property <length> deck-h: 308px;
                     vertical-stretch: 0;
                     min-height: deck-h;
                     max-height: deck-h;
@@ -693,14 +661,14 @@ export component MainWindow inherits Window {
                         }
                     }
                     if has-selection: VerticalLayout {
-                        padding-left: 24px;
-                        padding-right: 24px;
-                        padding-top: 10px;
-                        padding-bottom: 14px;
+                        padding-top: 6px;
+                        padding-bottom: 4px;
                         spacing: 0px;
 
                         // ---------- tone header
                         RigHeader {
+                            padding-left: 12px;
+                            padding-right: 12px;
                             mod-key: mod-key;
                             nav-title: nav-title;
                             selected-index: selected-index;
@@ -738,7 +706,7 @@ export component MainWindow inherits Window {
                             focus-keys => { focus-keys(); }
                         }
 
-                        Rectangle { height: 22px; }
+                        Rectangle { height: 10px; }
 
                         SignalChain {
                             pedals: pedals;
@@ -768,9 +736,9 @@ export component MainWindow inherits Window {
                     clip: true;
                     if insp-open: insp := Inspector {
                         x: 0;
-                        y: 12px;
+                        y: 8px;
                         width: parent.width;
-                        height: parent.height - 12px;
+                        height: parent.height - 8px;
                         title: insp-title;
                         subtitle: insp-subtitle;
                         hue: insp-hue;
@@ -936,6 +904,7 @@ export component MainWindow inherits Window {
 
                 // ============================================= page: Neck
                 if page == 7: NeckPage {
+                    engine-request => { mode-picked(false); }
                     vertical-stretch: 1;
                     engine: !T.hw && audio-running;
                     active: tuner-active;
@@ -974,6 +943,7 @@ export component MainWindow inherits Window {
                     groove-names: groove-names;
                     groove-names-b: groove-names-b;
                     user-slot: user-slot;
+                    user-slot-used: user-slot-used;
                     user-len: user-len;
                     bpm: bpm;
                     drum-step: drum-step;
@@ -1209,6 +1179,33 @@ export component MainWindow inherits Window {
                 show-telemetry = false;
                 telemetry-picked(v);
             }
+        }
+
+        if show-settings: SettingsDialog {
+            initial-section: root.settings-section;
+            dismissed => { show-settings = false; }
+            ui-scale: ui-scale;
+            has-telemetry: has-telemetry;
+            telemetry: telemetry;
+            update-check: update-check;
+            new-version: new-version;
+            update-check-toggled(v) => { update-check-toggled(v); }
+            update-download => { show-settings = false; update-download(); }
+            telemetry-picked(v) => { telemetry-picked(v); }
+            audio-input: audio-input;
+            audio-device: audio-device;
+            audio-buffer: audio-buffer;
+            audio-rate: audio-rate;
+            limiter: limiter;
+            audio-host: audio-host;
+            skin-picked(i) => { skin-picked(i); }
+            effect-names-picked(v) => { effect-names-picked(v); }
+            hints-toggled(v) => { hints-toggled(v); }
+            ui-scale-picked(z) => { ui-scale-picked(z); }
+            audio-device-request(inp) => { audio-device-request(inp); }
+            audio-buffer-picked(b) => { audio-buffer-picked(b); }
+            audio-rate-picked(r) => { audio-rate-picked(r); }
+            limiter-toggled(v) => { limiter-toggled(v); }
         }
 
         if show-keys: KeysDialog {
