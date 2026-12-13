@@ -44,6 +44,7 @@ jobs:
           d=haze-linux-x86_64
           mkdir "$d"
           cp target/release/haze packaging/install.sh packaging/haze.desktop packaging/haze.svg packaging/haze-*.png LICENSE "$d"/
+          cp crates/haze-dsp/kit/LICENSE.txt "$d/LICENSE-Haze-Acoustic.txt"
           tar czf "$d.tar.gz" "$d"
       - uses: actions/upload-artifact@v4
         with:
@@ -71,6 +72,7 @@ jobs:
         run: |
           New-Item -ItemType Directory haze-windows-x86_64 | Out-Null
           Copy-Item target/release/haze.exe, packaging/windows/README.txt, LICENSE haze-windows-x86_64/
+          Copy-Item crates/haze-dsp/kit/LICENSE.txt haze-windows-x86_64/LICENSE-Haze-Acoustic.txt
           Compress-Archive -Path haze-windows-x86_64 -DestinationPath haze-windows-x86_64.zip
       - uses: actions/upload-artifact@v4
         with:

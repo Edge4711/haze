@@ -7,7 +7,7 @@ Website: http://www.bandshed.net/avldrumkits/
 Contact: info@bandshed.net
 
 License
-=======
+========
 
 CC-BY-SA with the following exception:
 The by-sa condition is imperative if you modify the samples

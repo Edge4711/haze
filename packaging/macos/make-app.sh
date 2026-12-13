@@ -31,6 +31,7 @@ app=target/Haze.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/haze"
+cp crates/haze-dsp/kit/LICENSE.txt "$app/Contents/Resources/LICENSE-Haze-Acoustic.txt"
 sed "s/@VERSION@/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
 
 # icon: the committed PNGs into an .icns
