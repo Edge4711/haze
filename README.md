@@ -17,13 +17,8 @@
 
 <img src="docs/img/rig.webp" alt="The Rig page: the signal chain as pedals, the amp block open with its knobs" width="100%">
 
-<table>
-  <tr>
-    <td align="center" width="33%"><h3>56 MB</h3><sub>memory of the whole app, PC engine running</sub></td>
-    <td align="center" width="33%"><h3>0</h3><sub>OpenGL or Vulkan contexts in the process</sub></td>
-    <td align="center" width="33%"><h3>4.8 %</h3><sub>of one core for the full effect chain, every block on</sub></td>
-  </tr>
-</table>
+**[Download v0.6.0](https://github.com/wiktor-jozwiak/haze/releases/tag/v0.6.0)** ·
+**[What’s new](#whats-new-in-v060)**
 
 **[Tour](#tour) · [What you get](#what-you-get) · [Why it is light](#why-it-is-light) ·
 [Supported amps](#supported-amps) · [Download](#download) · [Real numbers wanted](#real-numbers-wanted) · [Community](#community) · [Develop](#develop)**
@@ -47,6 +42,16 @@ any audio interface.
 > The Windows and macOS builds are tested and smoke-tested in CI, but have far fewer hours with a real
 > amp than the Linux one. Reports welcome.
 
+## What’s new in v0.6.0
+
+- **Play and Library.** A new amp head and grouped effect controls make the selected model and editable parameters easier to find. Library brings collections, tone filters, custom tags and the loaded preset’s next actions into one view.
+- **Practice.** Drums, Looper, Trainer, Mixer and Sound have dedicated layouts. Haze Acoustic adds 40 recordings across eight drum voices, with five velocity layers per instrument and overlapping hits.
+- **Tuner and Neck.** The tuner adds a large analog-style cents scale, strobe strip and a high-resolution guitar headstock signed Haze. Neck adds a five-fret focus and scale-tone isolation alongside live note detection.
+- **Settings and shortcuts.** Settings groups Appearance, PC audio, and Updates & privacy in separate tabs. Open it with the gear icon or go straight to PC audio with **Audio** in the top bar. Open the scrollable shortcut reference with **F1** or **?**.
+- **PC engine and hardware.** Cabinet changes and live IR swaps crossfade, delay and reverb keep their tails through quiet gaps, and single-note pitch shifting works better without a tuner lock. Changing an active Katana Gen 3 effect’s color keeps it enabled.
+
+[Full v0.6.0 release notes](https://github.com/wiktor-jozwiak/haze/releases/tag/v0.6.0)
+
 ## Supported amps
 
 | Amp | Status |
@@ -67,11 +72,11 @@ to the amp); open an issue with the *Support for another KATANA* template and at
 ## Update check
 
 Once a day, when the window starts, Haze asks GitHub for the latest release and tells you if there is
-a newer one. It downloads nothing by itself. Switch it off in Settings.
+a newer one. It downloads nothing by itself. Switch it off in **Settings → Updates & privacy**.
 
 ## Usage ping
 
-Off unless you say yes: Haze asks once, and the switch stays in Settings. It then sends, at most once a
+Off unless you say yes: Haze asks once, and the switch stays in **Settings → Updates & privacy**. It then sends, at most once a
 day (once more when it sees another amp model): a random install id, the Haze version, OS, CPU
 architecture and the amp's identity family. No tone names, file paths or port names; the server
 ([`server/telemetry`](server/telemetry)) does not store your IP. A build without
@@ -84,15 +89,19 @@ architecture and the amp's identity family. No tone names, file paths or port na
 <table>
   <tr>
     <td width="50%" align="center"><img src="docs/img/katana.webp" alt="Amp mode: the chain in green, the KATANA connection strip at the top" width="100%"><br><sub>Amp mode: the chain is what the KATANA holds right now</sub></td>
-    <td width="50%" align="center"><img src="docs/img/practice.webp" alt="The Practice page: tempo, looper, speed trainer, drum grid and mixer" width="100%"><br><sub>Practice: drum grid, looper, speed trainer and a mixer with meters</sub></td>
+    <td width="50%" align="center"><img src="docs/img/practice.webp" alt="Practice Drums showing the groove browser, step sequencer and kit controls" width="100%"><br><sub>Practice: drum grid, looper, speed trainer and a mixer with meters</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/img/library.webp" alt="The library: tones with their amp and effects" width="100%"><br><sub>Library: every tone, searchable, with its amp and its chain</sub></td>
     <td align="center"><img src="docs/img/live.webp" alt="The stage view: the song name large, the next song at the bottom" width="100%"><br><sub>Stage view: a setlist you can read from two metres away</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/img/tuner.webp" alt="The tuner page with the strobe and the note" width="100%"><br><sub>Tuner on the PC engine</sub></td>
+    <td align="center"><img src="docs/img/tuner.webp" alt="Tuner with an analog cents gauge and the gold Haze signature on the guitar headstock" width="100%"><br><sub>Tuner with string detection and a signed headstock</sub></td>
     <td align="center"><img src="docs/img/pcfx.webp" alt="PC FX: effects that only the PC engine has" width="100%"><br><sub>PC FX: blocks the amp does not have, on the PC engine</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/img/neck.webp" alt="The Neck page with scale positions and live note detection" width="100%"><br><sub>Neck: locate notes and explore scale positions</sub></td>
+    <td align="center"><img src="docs/img/settings.webp" alt="Settings with Appearance, PC audio, and Updates & privacy tabs" width="100%"><br><sub>Settings: appearance, PC audio, updates and privacy</sub></td>
   </tr>
 </table>
 
@@ -101,10 +110,10 @@ architecture and the amp's identity family. No tone names, file paths or port na
 ## What you get
 
 **Editor.** The signal chain as a pedalboard: click a block to open it, drag it to reorder, every knob of
-every block. A/B compare, undo and redo, the amp-type selector as on the real panel (33 amp models on the MkII).
+every block. A/B compare, undo and redo, and a redesigned amp head with a fixed model selector and grouped controls. PC-only models are marked in Amp mode.
 Edits go to the amp's temporary patch first, so nothing is stored until you say so.
 
-**Library and setlists.** Tones live as plain files in your library folder. Import from
+**Library and setlists.** Browse collections, search and filter by amp or tag, then open the loaded tone in Play or add it to a setlist. Tones live as plain files in your library folder. Import from
 BOSS Tone Studio `.tsl` files, or point `haze import-windows` at a mounted Windows partition and it finds
 the Tone Studio folder on its own. Favourites, starter rigs, setlists with a fullscreen stage view that
 turns pages with arrow keys or PgUp / PgDn (what most foot controllers send).
@@ -113,19 +122,28 @@ turns pages with arrow keys or PgUp / PgDn (what most foot controllers send).
 effects, plus a few models and FX blocks the amp itself does not have. Play through an interface, or
 press Space to run a DI file through it at 2 in the morning without waking anyone.
 
-**Practice room.** A page of its own:
+**Practice room.** Drums, Looper, Trainer, Mixer and Sound each have a tab.
 
 - drums: 15 grooves (rock, funk, shuffle, metal, disco, punk, blues 12/8, reggae, hip-hop, bossa,
-  train and more) plus 4 user grooves on a 16-step grid; copy a preset into a user slot and edit it
+  train and more) plus four user slots with 12- or 16-step patterns. Copy a groove to a user slot before editing it
 - Haze Acoustic: eight sampled instruments with five velocity layers each and overlapping tails
 - kit: tune, decay, humanize, swing, fill frequency, and a level per voice group (kick, snare, hats,
   cymbals, toms, click)
-- looper: record, overdub, undo; waits for the bar line or counts in
+- looper: three tracks, record, overdub, undo, WAV import and export, and a dedicated transport with a playhead. Start on a bar line or with a count-in
 - speed trainer: raises the tempo by itself every N bars up to a target
 - mixer: guitar, looper and drums on faders with live meters, mute per channel; the looper records
   before the fader, so turning the guitar down does not empty your loop
+- Sound: load cabinet IRs and dry guitar recordings, browse imported cabinets, or open the IR library
 
-**Tuner** on the PC engine, in a page of its own and in the status bar under every page.
+**Tuner and fretboard.** The PC tuner has String and Chromatic modes, a cents scale and a strobe.
+In String mode, the headstock badges show the detected string and which strings are in tune. The
+status bar also shows the tuner. On **Neck**, choose a tuning, key and scale. Click a scale tone to
+isolate it or a fret to focus on five frets.
+
+**Settings and controls.** Use **Appearance** to choose Studio or Katana panel, switch pedal labels
+between effect and slot names, toggle hints, or scale the interface to 100%, 125% or 150%.
+**PC audio** holds the guitar input, output, buffer size, sample rate and limiter. Press **F1**
+or **?** for the [keyboard shortcuts and mouse gestures](docs/img/shortcuts.webp).
 
 ## Why it is light
 
@@ -134,7 +152,7 @@ buffer. It redraws only what changed. Audio runs on [cpal] with a lock-free ring
 the audio thread, and the audio callback never allocates: a test counts every allocation on that thread
 and fails on the first one.
 
-How the numbers above were taken (Ryzen 7 5700X, 48 kHz, release build):
+Historical measurements below were taken on a Ryzen 7 5700X at 48 kHz in a release build. See the [DSP audit](docs/dsp-audit.md) for updated measurements of cabinet switching and pitch tracking.
 
 - **Memory**: PSS of the running process from `/proc/<pid>/smaps_rollup`, PC engine on, practice page open.
 - **No GPU**: no `libGL`, `libEGL` or `libvulkan` mapped in `/proc/<pid>/maps`.
@@ -154,8 +172,7 @@ How the numbers above were taken (Ryzen 7 5700X, 48 kHz, release build):
 | Buffer latency, 128 frames at 48 kHz | 5.3 ms | in + out buffer, shown in the top bar |
 | Allocations in the audio callback | 0 | `process_never_allocates` test |
 | Bare drum kit vs. a DI guitar before the mix fix | 18–24 dB quieter | `mixer_balance_drums_against_guitar` test |
-| Tests | 165 | `cargo test --release` |
-| Golden screenshots, compared pixel by pixel | 22 views | `haze snapshot-check` |
+| Golden screenshots, compared pixel by pixel | 24 views | `haze snapshot-check` |
 
 </details>
 
@@ -223,18 +240,18 @@ haze sysex-dump                         # read-only report of the amp on USB, fo
 ```
 
 **Cabinet IRs.** The PC engine plays any cabinet IR (`.wav`, up to 170 ms). Paste a file or a folder
-into the field on the Practice page, or use `haze import-ir`: folders are copied into the IR library
+into the field under **Practice → Sound**, or use `haze import-ir`: folders are copied into the IR library
 (`irs/` next to the tones), levelled to match the built-in cabinets, and the last one you picked comes
 back next time. The KATANA itself cannot load IRs, so this is PC mode only.
 
-**TONE3000.** The **TONE3000** button on the Practice page opens [TONE3000](https://www.tone3000.com)'s
+**TONE3000.** The **TONE3000** button under **Practice → Sound** opens [TONE3000](https://www.tone3000.com)'s
 IR browser in your web browser. Sign in there, pick an IR pack, and Haze downloads its files into the IR
 library and plays the first one. Each IR keeps its title, creator and license (`<name>.t3k.json` beside
 the `.wav`), and the creator shows wherever the IR's name does. The sign-in token is used for that one
 pick and never stored; Haze contacts TONE3000 only when you press the button. IR packs downloaded from
 the website by hand work too: unzip them and paste the folder. Powered by TONE3000.
 
-**IR library window.** Ctrl+I (or the library button on the Practice page) lists the IRs grouped
+**IR library window.** Ctrl+I (or the library button under **Practice → Sound**) lists the IRs grouped
 by pack: a TONE3000 tone with its creator, license and a link back to it, a folder you imported, or
 single files. Click plays, the star keeps favourites on top (`favourites-ir.txt` in the library),
 Trash moves a pack to the library's `trash/` folder (never deleted). The **Amps** tab does the same
