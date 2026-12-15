@@ -26,6 +26,16 @@ env:
   HAZE_TELEMETRY_URL: ${{ vars.HAZE_TELEMETRY_URL }}
 
 jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format check
+        run: cargo fmt --all --check
+
   linux:
     # oldest supported runner: the binary then runs on glibc 2.35+ (Ubuntu 22.04, Debian 12, Fedora 36+)
     runs-on: ubuntu-22.04
