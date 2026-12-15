@@ -182,11 +182,17 @@ impl PcFx {
             rng: 0x9E37_79B9,
             hold: (0.0, 0.0),
             hold_acc: 1.0,
-            wow_dl: (DelayLine::new((0.05 * fs) as usize), DelayLine::new((0.05 * fs) as usize)),
+            wow_dl: (
+                DelayLine::new((0.05 * fs) as usize),
+                DelayLine::new((0.05 * fs) as usize),
+            ),
             wow_ph: (0.0, 0.3),
             tape,
             hiss_lp: 0.0,
-            stop_dl: (DelayLine::new((STOP_LEN * fs) as usize), DelayLine::new((STOP_LEN * fs) as usize)),
+            stop_dl: (
+                DelayLine::new((STOP_LEN * fs) as usize),
+                DelayLine::new((STOP_LEN * fs) as usize),
+            ),
             stop_t: 0.0,
             stop_d: 0.0,
             stop_env: 1.0,
@@ -224,7 +230,13 @@ impl PcFx {
     /// Per-buffer settings that cost a filter design (only when they change).
     pub fn prepare(&mut self, v: &PcVals, p: &Params) {
         if v.shim {
-            self.verb.set(3, p.get(P::PcShimDecay).clamp(1.0, 10.0), 0.9, 180.0, 9000.0);
+            self.verb.set(
+                3,
+                p.get(P::PcShimDecay).clamp(1.0, 10.0),
+                0.9,
+                180.0,
+                9000.0,
+            );
         }
     }
 
@@ -272,11 +284,19 @@ impl PcFx {
             v.shim_amt = self.shim_amt.next(v.shim_amt);
             // the tail keeps ringing after the switch, like a pedal with trails
             let k = 1.0 / (0.02 * fs);
-            self.shim_env = if v.shim { (self.shim_env + k).min(1.0) } else { self.shim_env * (1.0 - 1.0 / (3.0 * fs)) };
+            self.shim_env = if v.shim {
+                (self.shim_env + k).min(1.0)
+            } else {
+                self.shim_env * (1.0 - 1.0 / (3.0 * fs))
+            };
             let m = 0.5 * (l + r) * if v.shim { 1.0 } else { 0.0 };
-            let (wl, wr) = self.verb.tick(m + self.shim_fb, m + self.shim_fb, 25.0, 1.0, 0.0);
+            let (wl, wr) = self
+                .verb
+                .tick(m + self.shim_fb, m + self.shim_fb, 25.0, 1.0, 0.0);
             self.shim_dl.push(0.5 * (wl + wr));
-            let up = self.shim_voice.tick(&self.shim_dl, v.shim_ratio, 0.05 * fs, 0.0);
+            let up = self
+                .shim_voice
+                .tick(&self.shim_dl, v.shim_ratio, 0.05 * fs, 0.0);
             // soft-clipped: the loop can never run away
             self.shim_fb = flush((up * v.shim_amt * 1.8).tanh());
             let g = v.shim_mix * self.shim_env * 1.4;
@@ -341,15 +361,27 @@ impl PcFx {
                 let read = |d: f32| {
                     // Ignore history from a previous activation without clearing
                     // six seconds of audio in a single callback.
-                    if d > self.recorded as f32 { 0.0 } else { self.rhy_dl.read(d - 1.0) }
+                    if d > self.recorded as f32 {
+                        0.0
+                    } else {
+                        self.rhy_dl.read(d - 1.0)
+                    }
                 };
                 let [a, b, c] = [1.0, 2.0, 3.0].map(|n| {
                     let y = read(n * self.next_time);
-                    if f == 1.0 { y } else { y * f + read(n * self.tap_time) * (1.0 - f) }
+                    if f == 1.0 {
+                        y
+                    } else {
+                        y * f + read(n * self.tap_time) * (1.0 - f)
+                    }
                 });
                 self.recorded = self.recorded.saturating_add(1);
-                self.rhy_dl.push(flush(0.5 * (l + r) + c * v.rhy_amt * 0.75));
-                (l + v.rhy_mix * (a * 0.85 + c * 0.4), r + v.rhy_mix * (b * 0.7 + c * 0.4))
+                self.rhy_dl
+                    .push(flush(0.5 * (l + r) + c * v.rhy_amt * 0.75));
+                (
+                    l + v.rhy_mix * (a * 0.85 + c * 0.4),
+                    r + v.rhy_mix * (b * 0.7 + c * 0.4),
+                )
             }
             1 => {
                 let on = ph < v.rhy_amt.clamp(0.1, 0.95);
@@ -360,7 +392,9 @@ impl PcFx {
             _ => {
                 // sine tremolo, the right side half a cycle later at full mix: it pans too
                 let gl = 1.0 - v.rhy_amt * (0.5 - 0.5 * (ph * TAU).cos());
-                let gr = 1.0 - v.rhy_amt * (0.5 + 0.5 * (ph * TAU).cos() * (1.0 - 2.0 * v.rhy_mix).max(-1.0));
+                let gr = 1.0
+                    - v.rhy_amt
+                        * (0.5 + 0.5 * (ph * TAU).cos() * (1.0 - 2.0 * v.rhy_mix).max(-1.0));
                 let w = v.rhy_mix.min(1.0);
                 (l * (1.0 - w + w * gl), r * (1.0 - w + w * gr))
             }
@@ -376,7 +410,11 @@ impl PcFx {
             self.frz_mix.v = v.frz_mix;
         }
         if self.frozen {
-            self.frz_env = if v.frz { (self.frz_env + 1.0 / (0.35 * fs)).min(1.0) } else { self.frz_env - 1.0 / (1.5 * fs) };
+            self.frz_env = if v.frz {
+                (self.frz_env + 1.0 / (0.35 * fs)).min(1.0)
+            } else {
+                self.frz_env - 1.0 / (1.5 * fs)
+            };
         }
         if self.frz_env <= 0.0 {
             // released and faded out: record again
@@ -395,7 +433,8 @@ impl PcFx {
         let mut step = 1.0 / glen;
         for g in 0..GRAINS {
             if self.grain_at[g] < 0.51 * fs {
-                step = step.max((1.0 - self.grain_ph[g]) * DETUNE[g] / (self.grain_at[g] - 4.0).max(1.0));
+                step = step
+                    .max((1.0 - self.grain_ph[g]) * DETUNE[g] / (self.grain_at[g] - 4.0).max(1.0));
             }
         }
         let (mut gl, mut gr) = (0.0, 0.0);
@@ -433,7 +472,10 @@ impl PcFx {
         // cassette: wow 0.5 Hz, flutter 7 Hz, band-limited, hiss
         self.wow_ph.0 = (self.wow_ph.0 + 0.5 / fs).fract();
         self.wow_ph.1 = (self.wow_ph.1 + 7.0 / fs).fract();
-        let d = (0.012 + v.wow * (0.0035 * (self.wow_ph.0 * TAU).sin() + 0.0004 * (self.wow_ph.1 * TAU).sin())) * fs;
+        let d = (0.012
+            + v.wow
+                * (0.0035 * (self.wow_ph.0 * TAU).sin() + 0.0004 * (self.wow_ph.1 * TAU).sin()))
+            * fs;
         self.wow_dl.0.push(cl);
         self.wow_dl.1.push(cr);
         let (wl, wr) = (self.wow_dl.0.read(d), self.wow_dl.1.read(d));
@@ -455,7 +497,11 @@ impl PcFx {
         if v.stop {
             // At the first sample both heads coincide. A retrigger during
             // release reverses the crossfade without jumping to the tape.
-            self.stop_mix = if self.stop_mix == 0.0 { 1.0 } else { (self.stop_mix + step).min(1.0) };
+            self.stop_mix = if self.stop_mix == 0.0 {
+                1.0
+            } else {
+                (self.stop_mix + step).min(1.0)
+            };
         } else {
             if self.stop_mix == 0.0 {
                 return (l, r);
@@ -478,7 +524,10 @@ impl PcFx {
             if self.stop_t >= 1.0 {
                 self.stop_env = (self.stop_env - 1.0 / (0.01 * fs)).max(0.0);
             }
-            tape = (self.stop_dl.0.read(self.stop_d), self.stop_dl.1.read(self.stop_d));
+            tape = (
+                self.stop_dl.0.read(self.stop_d),
+                self.stop_dl.1.read(self.stop_d),
+            );
         }
         let wet = self.stop_env * self.stop_mix;
         let dry = 1.0 - self.stop_mix;

@@ -17,7 +17,10 @@ pub struct Biquad {
 
 impl Biquad {
     pub fn new() -> Self {
-        Biquad { b0: 1.0, ..Default::default() }
+        Biquad {
+            b0: 1.0,
+            ..Default::default()
+        }
     }
 
     fn set(&mut self, b0: f32, b1: f32, b2: f32, a0: f32, a1: f32, a2: f32) {
@@ -36,13 +39,27 @@ impl Biquad {
     pub fn lowpass(&mut self, f: f32, q: f32, fs: f32) {
         let (c, s) = Self::w(f, fs);
         let al = s / (2.0 * q);
-        self.set((1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0, 1.0 + al, -2.0 * c, 1.0 - al);
+        self.set(
+            (1.0 - c) / 2.0,
+            1.0 - c,
+            (1.0 - c) / 2.0,
+            1.0 + al,
+            -2.0 * c,
+            1.0 - al,
+        );
     }
 
     pub fn highpass(&mut self, f: f32, q: f32, fs: f32) {
         let (c, s) = Self::w(f, fs);
         let al = s / (2.0 * q);
-        self.set((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + al, -2.0 * c, 1.0 - al);
+        self.set(
+            (1.0 + c) / 2.0,
+            -(1.0 + c),
+            (1.0 + c) / 2.0,
+            1.0 + al,
+            -2.0 * c,
+            1.0 - al,
+        );
     }
 
     pub fn bandpass(&mut self, f: f32, q: f32, fs: f32) {
@@ -55,7 +72,14 @@ impl Biquad {
         let (c, s) = Self::w(f, fs);
         let a = 10f32.powf(db / 40.0);
         let al = s / (2.0 * q);
-        self.set(1.0 + al * a, -2.0 * c, 1.0 - al * a, 1.0 + al / a, -2.0 * c, 1.0 - al / a);
+        self.set(
+            1.0 + al * a,
+            -2.0 * c,
+            1.0 - al * a,
+            1.0 + al / a,
+            -2.0 * c,
+            1.0 - al / a,
+        );
     }
 
     pub fn low_shelf(&mut self, f: f32, db: f32, fs: f32) {
@@ -125,7 +149,10 @@ pub struct Smooth {
 
 impl Smooth {
     pub fn new(v: f32, ms: f32, fs: f32) -> Self {
-        Smooth { v, k: 1.0 - (-1.0 / (ms * 0.001 * fs)).exp() }
+        Smooth {
+            v,
+            k: 1.0 - (-1.0 / (ms * 0.001 * fs)).exp(),
+        }
     }
     #[inline]
     pub fn next(&mut self, target: f32) -> f32 {
@@ -145,13 +172,20 @@ pub struct Fade {
 
 impl Fade {
     pub fn new(fs: f32, on: bool) -> Self {
-        Fade { v: if on { 1.0 } else { 0.0 }, step: 1.0 / (0.01 * fs) }
+        Fade {
+            v: if on { 1.0 } else { 0.0 },
+            step: 1.0 / (0.01 * fs),
+        }
     }
 
     /// Advance one sample towards `on`; the mix amount of the block.
     #[inline]
     pub fn next(&mut self, on: bool) -> f32 {
-        self.v = if on { (self.v + self.step).min(1.0) } else { (self.v - self.step).max(0.0) };
+        self.v = if on {
+            (self.v + self.step).min(1.0)
+        } else {
+            (self.v - self.step).max(0.0)
+        };
         self.v
     }
 
@@ -181,7 +215,10 @@ pub struct DelayLine {
 
 impl DelayLine {
     pub fn new(max: usize) -> Self {
-        DelayLine { buf: vec![0.0; max.next_power_of_two().max(4)], w: 0 }
+        DelayLine {
+            buf: vec![0.0; max.next_power_of_two().max(4)],
+            w: 0,
+        }
     }
     #[inline]
     pub fn push(&mut self, x: f32) {
@@ -231,7 +268,11 @@ impl<const N: usize> HalfBand<N> {
     /// `transition`: normalised transition band (0..0.5) at the high rate: the passband ends
     /// at (0.25 − transition)·fs_high.
     pub fn new(transition: f64) -> Self {
-        HalfBand { c: halfband_coefs::<N>(transition), x: [0.0; N], y: [0.0; N] }
+        HalfBand {
+            c: halfband_coefs::<N>(transition),
+            x: [0.0; N],
+            y: [0.0; N],
+        }
     }
 
     /// Both chains, one sample each: (even path with in0, odd path with in1).
@@ -334,7 +375,12 @@ impl Oversampler4 {
         // second: 20 kHz of 4fs
         let t1 = (0.25 - 20000.0 / (2.0 * fs as f64)).clamp(0.01, 0.2);
         let t2 = (0.25 - 20000.0 / (4.0 * fs as f64)).clamp(0.05, 0.24);
-        Oversampler4 { up1: HalfBand::new(t1), up2: HalfBand::new(t2), dn2: HalfBand::new(t2), dn1: HalfBand::new(t1) }
+        Oversampler4 {
+            up1: HalfBand::new(t1),
+            up2: HalfBand::new(t2),
+            dn2: HalfBand::new(t2),
+            dn1: HalfBand::new(t1),
+        }
     }
 
     #[inline]
@@ -367,7 +413,11 @@ impl Adaa {
         let x = x as f64;
         let fx = big_f(x);
         let d = x - self.x1;
-        let y = if d.abs() > 1e-3 { (fx - self.f1) / d } else { f(0.5 * (x + self.x1)) };
+        let y = if d.abs() > 1e-3 {
+            (fx - self.f1) / d
+        } else {
+            f(0.5 * (x + self.x1))
+        };
         self.x1 = x;
         self.f1 = fx;
         y as f32
@@ -442,5 +492,9 @@ pub fn db(x: f32) -> f32 {
 
 #[inline]
 pub fn flush(x: f32) -> f32 {
-    if x.abs() < 1e-20 { 0.0 } else { x }
+    if x.abs() < 1e-20 {
+        0.0
+    } else {
+        x
+    }
 }

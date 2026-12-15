@@ -35,7 +35,11 @@ pub fn builtin_riff(fs: f32) -> Vec<f32> {
     for (b, chord) in chords.iter().enumerate() {
         for (k, &s) in pattern.iter().enumerate() {
             let start = ((b as f32 * bar + k as f32 * eighth) * fs) as usize;
-            let vel = if k == 0 { 1.0 } else { 0.7 + 0.1 * (k % 2) as f32 };
+            let vel = if k == 0 {
+                1.0
+            } else {
+                0.7 + 0.1 * (k % 2) as f32
+            };
             pluck(&mut out, start, midi_hz(chord[s]), vel, fs, &mut rnd);
         }
     }

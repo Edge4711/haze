@@ -6,7 +6,9 @@ use haze_dsp::fxunit::{diatonic, FxUnit};
 const FS: f32 = 48000.0;
 
 fn sine(f: f32, amp: f32, n: usize) -> Vec<f32> {
-    (0..n).map(|i| amp * (std::f32::consts::TAU * f * i as f32 / FS).sin()).collect()
+    (0..n)
+        .map(|i| amp * (std::f32::consts::TAU * f * i as f32 / FS).sin())
+        .collect()
 }
 
 fn rms(x: &[f32]) -> f32 {
@@ -43,11 +45,23 @@ fn run(kind: i32, v: [f32; 10], x: &[f32], midi: f32) -> Vec<f32> {
 fn pitch_shifter_lands_on_the_interval() {
     let x = sine(220.0, 0.3, FS as usize);
     for (semis, want) in [(-12.0, 110.0), (7.0, 329.63), (12.0, 440.0)] {
-        let y = run(2, [semis, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &x, -1.0);
+        let y = run(
+            2,
+            [semis, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            &x,
+            -1.0,
+        );
         let t = &y[FS as usize / 4..];
         let (hit, src) = (bin(t, want), bin(t, 220.0));
-        eprintln!("{semis:+} st: {want} Hz {:.1} dB, 220 Hz {:.1} dB", db(hit), db(src));
-        assert!(hit > 0.15 && src < hit * 0.2, "{semis:+} semitones: wanted {want} Hz");
+        eprintln!(
+            "{semis:+} st: {want} Hz {:.1} dB, 220 Hz {:.1} dB",
+            db(hit),
+            db(src)
+        );
+        assert!(
+            hit > 0.15 && src < hit * 0.2,
+            "{semis:+} semitones: wanted {want} Hz"
+        );
     }
 }
 
@@ -70,7 +84,12 @@ fn diatonic_steps_follow_the_scale() {
 fn harmonist_follows_the_played_note() {
     // E4 in C major, +3rd → G4 (+3 semitones), heard through the played-note input
     let x = sine(329.63, 0.3, FS as usize);
-    let y = run(2, [2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0], &x, 64.0);
+    let y = run(
+        2,
+        [2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        &x,
+        64.0,
+    );
     let t = &y[FS as usize / 4..];
     let (g, gs) = (bin(t, 392.0), bin(t, 415.3));
     eprintln!("E4 + third: G4 {:.1} dB, G#4 {:.1} dB", db(g), db(gs));
@@ -80,7 +99,11 @@ fn harmonist_follows_the_played_note() {
 #[test]
 fn touch_wah_opens_with_the_pick() {
     // high-frequency share of a harmonic-rich tone: soft vs hard picking
-    let saw = |amp: f32| -> Vec<f32> { (0..FS as usize / 2).map(|i| amp * ((i as f32 * 110.0 / FS).fract() * 2.0 - 1.0)).collect() };
+    let saw = |amp: f32| -> Vec<f32> {
+        (0..FS as usize / 2)
+            .map(|i| amp * ((i as f32 * 110.0 / FS).fract() * 2.0 - 1.0))
+            .collect()
+    };
     let bright = |y: &[f32]| bin(y, 1650.0) / bin(y, 330.0).max(1e-6);
     let v = [0.0, 0.1, 0.6, 0.7, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
     let (soft, hard) = (run(1, v, &saw(0.003), -1.0), run(1, v, &saw(0.3), -1.0));
@@ -93,22 +116,44 @@ fn touch_wah_opens_with_the_pick() {
 fn slicer_chops() {
     let x = sine(440.0, 0.3, FS as usize);
     // pattern 1 (every other step), 8 steps a second
-    let y = run(7, [1.0, 8.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &x, -1.0);
+    let y = run(
+        7,
+        [1.0, 8.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        &x,
+        -1.0,
+    );
     let blocks: Vec<f32> = y.chunks(1500).map(rms).collect();
-    let (lo, hi) = blocks.iter().fold((f32::MAX, 0f32), |(a, b), v| (a.min(*v), b.max(*v)));
-    eprintln!("slicer blocks: quietest {:.1} dB, loudest {:.1} dB", db(lo), db(hi));
+    let (lo, hi) = blocks
+        .iter()
+        .fold((f32::MAX, 0f32), |(a, b), v| (a.min(*v), b.max(*v)));
+    eprintln!(
+        "slicer blocks: quietest {:.1} dB, loudest {:.1} dB",
+        db(lo),
+        db(hi)
+    );
     assert!(hi / lo.max(1e-6) > 30.0);
 }
 
 #[test]
 fn slow_gear_swells_in() {
     let mut x = vec![0.0; FS as usize / 2];
-    x.extend((0..FS as usize).map(|i| 0.3 * (-(i as f32) / FS / 1.5).exp() * (std::f32::consts::TAU * 196.0 * i as f32 / FS).sin()));
-    let y = run(3, [0.6, 0.6, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &x, -1.0);
+    x.extend((0..FS as usize).map(|i| {
+        0.3 * (-(i as f32) / FS / 1.5).exp() * (std::f32::consts::TAU * 196.0 * i as f32 / FS).sin()
+    }));
+    let y = run(
+        3,
+        [0.6, 0.6, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        &x,
+        -1.0,
+    );
     let at = FS as usize / 2;
     let (first, later) = (rms(&y[at..at + 2400]), rms(&y[at + 24000..at + 26400]));
     let (in1, in2) = (rms(&x[at..at + 2400]), rms(&x[at + 24000..at + 26400]));
-    eprintln!("first 50 ms {:.1} dB re input, 0.5 s on {:.1} dB", db(first / in1), db(later / in2));
+    eprintln!(
+        "first 50 ms {:.1} dB re input, 0.5 s on {:.1} dB",
+        db(first / in1),
+        db(later / in2)
+    );
     assert!(first / in1 < 0.1 && later / in2 > 0.7);
 }
 
@@ -121,7 +166,10 @@ fn boosts_stay_clean() {
         let y: Vec<f32> = x.iter().map(|s| d.tick(*s, m, 0.5, 0.5, 0.5)).collect();
         let t = &y[FS as usize / 8..];
         let h3 = db(bin1(t, 660.0) / bin1(t, 220.0));
-        eprintln!("model {m}: 3rd harmonic {h3:.1} dB, level {:.1} dB re input", db(rms(t) / rms(&x)));
+        eprintln!(
+            "model {m}: 3rd harmonic {h3:.1} dB, level {:.1} dB re input",
+            db(rms(t) / rms(&x))
+        );
         assert!(h3 < -40.0, "model {m} distorts ({h3:.1} dB)");
     }
 }

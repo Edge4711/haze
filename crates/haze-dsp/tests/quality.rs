@@ -16,13 +16,21 @@ const N: usize = 65536;
 
 fn amp_alias(v: i32, gain: f32, master: f32, f0: f32) -> f64 {
     let mut a = Amp::new(FS);
-    let y: Vec<f32> = sine(f0, 0.5, SETTLE + N).into_iter().map(|x| a.tick(x, v, gain, 0.5, 0.5, 0.5, 0.5, 0.5, master, 0.3)).skip(SETTLE).collect();
+    let y: Vec<f32> = sine(f0, 0.5, SETTLE + N)
+        .into_iter()
+        .map(|x| a.tick(x, v, gain, 0.5, 0.5, 0.5, 0.5, 0.5, master, 0.3))
+        .skip(SETTLE)
+        .collect();
     inharmonic_db(&y, f0, 6.0)
 }
 
 fn drive_alias(model: i32, f0: f32) -> f64 {
     let mut d = Drive::new(FS);
-    let y: Vec<f32> = sine(f0, 0.5, SETTLE + N).into_iter().map(|x| d.tick(x, model, 0.8, 0.5, 0.5)).skip(SETTLE).collect();
+    let y: Vec<f32> = sine(f0, 0.5, SETTLE + N)
+        .into_iter()
+        .map(|x| d.tick(x, model, 0.8, 0.5, 0.5))
+        .skip(SETTLE)
+        .collect();
     inharmonic_db(&y, f0, 6.0)
 }
 
@@ -32,11 +40,17 @@ fn high_gain_amp_does_not_alias() {
     for v in 3..=6 {
         for (g, m) in [(0.5, 0.5), (1.0, 1.0)] {
             let a = amp_alias(v, g, m, 3109.0);
-            assert!(a < -50.0, "voicing {v} gain {g} master {m}: aliasing {a:.1} dB");
+            assert!(
+                a < -50.0,
+                "voicing {v} gain {g} master {m}: aliasing {a:.1} dB"
+            );
         }
     }
     let a = amp_alias(1, 1.0, 1.0, 3109.0);
-    assert!(a < -65.0, "clean voicing pushed: aliasing {a:.1} dB (was −25)");
+    assert!(
+        a < -65.0,
+        "clean voicing pushed: aliasing {a:.1} dB (was −25)"
+    );
 }
 
 #[test]
@@ -52,7 +66,10 @@ fn hard_clipping_drives_do_not_alias() {
 fn oversampler_is_flat_and_rejects_images() {
     let mut o = Oversampler4::new(FS);
     for f in [100.0, 1000.0, 10000.0, 18000.0] {
-        let y: Vec<f32> = sine(f, 0.5, 24000).into_iter().map(|x| o.process(x, |u| u)).collect();
+        let y: Vec<f32> = sine(f, 0.5, 24000)
+            .into_iter()
+            .map(|x| o.process(x, |u| u))
+            .collect();
         let g = db(rms(&y[12000..]) / (0.5 / 2f64.sqrt()));
         assert!(g.abs() < 0.1, "{f} Hz: {g:.2} dB through the oversampler");
     }
@@ -60,7 +77,9 @@ fn oversampler_is_flat_and_rejects_images() {
     let t = 0.25 - 20000.0 / 96000.0;
     for f in [0.29, 0.35, 0.45] {
         let mut h: HalfBand<8> = HalfBand::new(t);
-        let x: Vec<f32> = (0..80000).map(|i| (std::f64::consts::TAU * f * i as f64).sin() as f32).collect();
+        let x: Vec<f32> = (0..80000)
+            .map(|i| (std::f64::consts::TAU * f * i as f64).sin() as f32)
+            .collect();
         let y: Vec<f32> = x.chunks(2).map(|c| h.down(c[0], c[1])).collect();
         let a = db(rms(&y[20000..]) * 2f64.sqrt());
         assert!(a < -90.0, "half-band at {f}·fs: {a:.1} dB");
@@ -73,10 +92,14 @@ fn switching_blocks_does_not_click() {
     // 196 Hz sine; a hard cut measured −14 to −30 dB
     let cases: [(&str, &dyn Fn(&Params), P); 6] = [
         ("cab", &|_: &Params| {}, P::CabOn),
-        ("drive", &|p: &Params| {
-            p.set(P::DriveModel, 6.0);
-            p.set(P::DriveAmt, 0.0);
-        }, P::DriveOn),
+        (
+            "drive",
+            &|p: &Params| {
+                p.set(P::DriveModel, 6.0);
+                p.set(P::DriveAmt, 0.0);
+            },
+            P::DriveOn,
+        ),
         ("compressor", &|_: &Params| {}, P::CompOn),
         ("chorus", &|_: &Params| {}, P::ModOn),
         ("delay", &|_: &Params| {}, P::DelayOn),
@@ -84,22 +107,42 @@ fn switching_blocks_does_not_click() {
     ];
     for (name, setup, flag) in cases {
         let (on, off) = toggle_case(name, setup, flag);
-        assert!(on < -55.0 && off < -55.0, "{name}: switch on {on:.1} dB, off {off:.1} dB");
+        assert!(
+            on < -55.0 && off < -55.0,
+            "{name}: switch on {on:.1} dB, off {off:.1} dB"
+        );
     }
     let (on, off) = toggle_case("harmonizer", &|p| p.set(P::PitchMidi, 55.0), P::PcHarmOn);
-    assert!(on < -55.0 && off < -55.0, "harmonizer: on {on:.1} dB, off {off:.1} dB");
-    let (on, off) = toggle_with("eq", &|p| {
-        p.set_i(Params::eq(0, EqKey::V(4)), 9.0);
-        p.set_i(Params::eq(0, EqKey::V(2)), 200.0);
-    }, &|p, on| p.set_i(Params::eq(0, EqKey::On), on as i32 as f32));
-    assert!(on < -55.0 && off < -55.0, "eq: on {on:.1} dB, off {off:.1} dB");
-    let (on, off) = toggle_with("pitch unit", &|p| {
-        p.set_i(Params::fx(0, EqKey::Kind), 2.0);
-        for (k, v) in [7.0, 0.8, 0.0, 0.0, 1.0].into_iter().enumerate() {
-            p.set_i(Params::fx(0, EqKey::V(k)), v);
-        }
-    }, &|p, on| p.set_i(Params::fx(0, EqKey::On), on as i32 as f32));
-    assert!(on < -55.0 && off < -55.0, "pitch unit: on {on:.1} dB, off {off:.1} dB");
+    assert!(
+        on < -55.0 && off < -55.0,
+        "harmonizer: on {on:.1} dB, off {off:.1} dB"
+    );
+    let (on, off) = toggle_with(
+        "eq",
+        &|p| {
+            p.set_i(Params::eq(0, EqKey::V(4)), 9.0);
+            p.set_i(Params::eq(0, EqKey::V(2)), 200.0);
+        },
+        &|p, on| p.set_i(Params::eq(0, EqKey::On), on as i32 as f32),
+    );
+    assert!(
+        on < -55.0 && off < -55.0,
+        "eq: on {on:.1} dB, off {off:.1} dB"
+    );
+    let (on, off) = toggle_with(
+        "pitch unit",
+        &|p| {
+            p.set_i(Params::fx(0, EqKey::Kind), 2.0);
+            for (k, v) in [7.0, 0.8, 0.0, 0.0, 1.0].into_iter().enumerate() {
+                p.set_i(Params::fx(0, EqKey::V(k)), v);
+            }
+        },
+        &|p, on| p.set_i(Params::fx(0, EqKey::On), on as i32 as f32),
+    );
+    assert!(
+        on < -55.0 && off < -55.0,
+        "pitch unit: on {on:.1} dB, off {off:.1} dB"
+    );
 }
 
 #[test]
@@ -125,7 +168,9 @@ fn switching_level_neutral_blocks_keeps_the_level() {
         ("compressor", &|p: &Params| p.set(P::CompOn, 1.0)),
         ("delay", &|p: &Params| p.set(P::DelayOn, 1.0)),
         ("reverb", &|p: &Params| p.set(P::ReverbOn, 1.0)),
-        ("flat eq", &|p: &Params| p.set_i(Params::eq(0, EqKey::On), 1.0)),
+        ("flat eq", &|p: &Params| {
+            p.set_i(Params::eq(0, EqKey::On), 1.0)
+        }),
     ];
     for (name, f) in cases {
         let p = base();
@@ -148,7 +193,10 @@ fn knob_sweeps_do_not_zipper() {
         let x = sine(220.0, 0.1, 72000);
         let (l, _) = run(&mut c, &x, |b| {
             if b >= 48000 / BLOCK {
-                set(&p, ((b - 48000 / BLOCK) as f32 / (24000 / BLOCK) as f32).min(1.0));
+                set(
+                    &p,
+                    ((b - 48000 / BLOCK) as f32 / (24000 / BLOCK) as f32).min(1.0),
+                );
             }
         });
         inharmonic_db(&l[48000..], 220.0, 14.0)
@@ -168,11 +216,19 @@ fn knob_sweeps_do_not_zipper() {
     let cases: [(&str, &dyn Fn(&Params), &dyn Fn(&Params, f32)); 7] = [
         ("amp bass", &none, &|p: &Params, t| p.set(P::AmpBass, t)),
         ("amp treble", &none, &|p: &Params, t| p.set(P::AmpTreble, t)),
-        ("drive level", &boost, &|p: &Params, t| p.set(P::DriveLevel, t)),
-        ("delay direct", &dly, &|p: &Params, t| p.set(P::DelayDirect, t)),
-        ("eq level", &eq, &|p: &Params, t| p.set_i(Params::eq(0, EqKey::V(10)), -12.0 + 24.0 * t)),
+        ("drive level", &boost, &|p: &Params, t| {
+            p.set(P::DriveLevel, t)
+        }),
+        ("delay direct", &dly, &|p: &Params, t| {
+            p.set(P::DelayDirect, t)
+        }),
+        ("eq level", &eq, &|p: &Params, t| {
+            p.set_i(Params::eq(0, EqKey::V(10)), -12.0 + 24.0 * t)
+        }),
         ("chorus depth", &md, &|p: &Params, t| p.set(P::ModDepth, t)),
-        ("eq gain", &eq, &|p: &Params, t| p.set_i(Params::eq(0, EqKey::V(1)), -12.0 + 24.0 * t)),
+        ("eq gain", &eq, &|p: &Params, t| {
+            p.set_i(Params::eq(0, EqKey::V(1)), -12.0 + 24.0 * t)
+        }),
     ];
     for (name, setup, set) in cases {
         let z = sweep(setup, set);
@@ -185,9 +241,14 @@ fn modulated_delay_reads_keep_the_top_end() {
     // 10 kHz through the MODULATE delay: linear interpolation swung it 2 dB peak-to-peak
     let mut e = Echo::new(FS);
     e.set(9, 0.0);
-    let y: Vec<f32> = sine(10000.0, 0.25, 96000).iter().map(|v| e.tick(*v, *v, 50.0, 0.0, 1.0, 0.0, 1.0, 1.0).0).collect();
+    let y: Vec<f32> = sine(10000.0, 0.25, 96000)
+        .iter()
+        .map(|v| e.tick(*v, *v, 50.0, 0.0, 1.0, 0.0, 1.0, 1.0).0)
+        .collect();
     let env: Vec<f64> = y[48000..].chunks(48).map(rms).collect();
-    let (mx, mn) = env.iter().fold((0f64, f64::MAX), |(a, b), v| (a.max(*v), b.min(*v)));
+    let (mx, mn) = env
+        .iter()
+        .fold((0f64, f64::MAX), |(a, b), v| (a.max(*v), b.min(*v)));
     assert!(db(mx / mn) < 1.0, "AM {:.2} dB", db(mx / mn));
     // a fractional read of a sine stays on the sine
     let mut d = DelayLine::new(1024);
@@ -199,7 +260,10 @@ fn modulated_delay_reads_keep_the_top_end() {
     for frac in [0.25f32, 0.5, 0.75] {
         let got = d.read(100.0 + frac) as f64;
         let want = (w * (1999.0 - 100.0 - frac as f64)).sin();
-        assert!((got - want).abs() < 0.01, "read at {frac}: {got:.4} vs {want:.4}");
+        assert!(
+            (got - want).abs() < 0.01,
+            "read at {frac}: {got:.4} vs {want:.4}"
+        );
     }
 }
 
@@ -210,20 +274,37 @@ fn reverb_tails_do_not_ring() {
     for (ty, limit) in [(1, 11.0), (3, 10.0), (4, 10.5), (5, 12.5), (6, 9.0)] {
         let mut v = Verb::new(FS);
         v.set(ty, 2.0, 0.8, 0.0, 0.0);
-        let l: Vec<f32> = (0..48000 * 2).map(|i| v.tick(if i == 0 { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0, 0.0).0).collect();
+        let l: Vec<f32> = (0..48000 * 2)
+            .map(|i| v.tick(if i == 0 { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0, 0.0).0)
+            .collect();
         let s = (0.3 * FS) as usize;
         let (share, _) = modal_peaks(&l[s..s + N]);
-        assert!(share * 100.0 < limit, "type {ty}: {:.1} % in the top 1 % of bins", share * 100.0);
+        assert!(
+            share * 100.0 < limit,
+            "type {ty}: {:.1} % in the top 1 % of bins",
+            share * 100.0
+        );
     }
 }
 
 #[test]
 fn pitch_shifter_locks_to_the_note() {
     // +7 semitones on a held note: the grain crossfade combed it to −25 dB of junk
-    for (midi, f0) in [(45.0, 110.0), (69.0, 440.0), (76.0, 659.26), (-1.0, 110.0), (-1.0, 440.0), (-1.0, 659.26)] {
+    for (midi, f0) in [
+        (45.0, 110.0),
+        (69.0, 440.0),
+        (76.0, 659.26),
+        (-1.0, 110.0),
+        (-1.0, 440.0),
+        (-1.0, 659.26),
+    ] {
         let mut u = FxUnit::new(FS);
         let v = [7.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-        let y: Vec<f32> = sine(f0, 0.3, 48000 + N).iter().map(|x| u.tick(*x, 2, &v, midi)).skip(48000).collect();
+        let y: Vec<f32> = sine(f0, 0.3, 48000 + N)
+            .iter()
+            .map(|x| u.tick(*x, 2, &v, midi))
+            .skip(48000)
+            .collect();
         let junk = inharmonic_db(&y, f0 * 2f32.powf(7.0 / 12.0), 6.0);
         println!("{midi} MIDI {f0} Hz: {junk:.1} dB");
         assert!(junk < -45.0, "{f0} Hz: {junk:.1} dB off the shifted note");
@@ -238,10 +319,17 @@ fn denormals_are_flushed_in_the_callback() {
     {
         let _g = NoDenormals::new();
         if cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) {
-            assert_eq!(std::hint::black_box(tiny) * std::hint::black_box(k), 0.0, "FTZ inside the guard");
+            assert_eq!(
+                std::hint::black_box(tiny) * std::hint::black_box(k),
+                0.0,
+                "FTZ inside the guard"
+            );
         }
     }
-    assert!(std::hint::black_box(tiny) * std::hint::black_box(k) != 0.0, "mode restored after the guard");
+    assert!(
+        std::hint::black_box(tiny) * std::hint::black_box(k) != 0.0,
+        "mode restored after the guard"
+    );
 }
 
 #[test]
@@ -266,7 +354,10 @@ fn delay_and_reverb_ring_on_after_switching_off_then_stop() {
     let tail = rms(&l[48000 + 4800..48000 + 48000]);
     assert!(tail > 1e-3, "tail cut at the switch ({tail:.2e})");
     // and the blocks stop once it has died: silence in, exact silence out
-    assert!(peak(&l[48000 * 11..]) == 0.0 && peak(&r[48000 * 11..]) == 0.0, "still running after the tail");
+    assert!(
+        peak(&l[48000 * 11..]) == 0.0 && peak(&r[48000 * 11..]) == 0.0,
+        "still running after the tail"
+    );
 }
 
 #[test]
@@ -274,10 +365,29 @@ fn full_chain_stays_finite_under_abuse() {
     // every block on, extreme settings, loud noise, then silence: no NaN, no inf
     let p = clean_params();
     for (k, v) in [
-        (P::DriveOn, 1.0), (P::DriveAmt, 1.0), (P::DriveModel, 4.0), (P::AmpVoicing, 6.0), (P::AmpGain, 1.0), (P::AmpMaster, 1.0),
-        (P::CabOn, 1.0), (P::CompOn, 1.0), (P::ModOn, 1.0), (P::ModType, 1.0), (P::ModDepth, 1.0), (P::DelayOn, 1.0),
-        (P::DelayFeedback, 1.0), (P::Delay2On, 1.0), (P::Delay2Type, 8.0), (P::Delay2Feedback, 1.0), (P::ReverbOn, 1.0),
-        (P::ReverbTime, 10.0), (P::PcShimOn, 1.0), (P::PcShimAmt, 1.0), (P::PcHarmOn, 1.0), (P::PcLofiOn, 1.0), (P::Limiter, 1.0),
+        (P::DriveOn, 1.0),
+        (P::DriveAmt, 1.0),
+        (P::DriveModel, 4.0),
+        (P::AmpVoicing, 6.0),
+        (P::AmpGain, 1.0),
+        (P::AmpMaster, 1.0),
+        (P::CabOn, 1.0),
+        (P::CompOn, 1.0),
+        (P::ModOn, 1.0),
+        (P::ModType, 1.0),
+        (P::ModDepth, 1.0),
+        (P::DelayOn, 1.0),
+        (P::DelayFeedback, 1.0),
+        (P::Delay2On, 1.0),
+        (P::Delay2Type, 8.0),
+        (P::Delay2Feedback, 1.0),
+        (P::ReverbOn, 1.0),
+        (P::ReverbTime, 10.0),
+        (P::PcShimOn, 1.0),
+        (P::PcShimAmt, 1.0),
+        (P::PcHarmOn, 1.0),
+        (P::PcLofiOn, 1.0),
+        (P::Limiter, 1.0),
     ] {
         p.set(k, v);
     }
@@ -291,12 +401,19 @@ fn full_chain_stays_finite_under_abuse() {
         p.set(P::AmpBass, (b % 7) as f32 / 6.0);
         p.set(P::ModDepth, (b % 5) as f32 / 4.0);
     });
-    assert!(l.iter().chain(r.iter()).all(|v| v.is_finite() && v.abs() <= 1.0));
+    assert!(l
+        .iter()
+        .chain(r.iter())
+        .all(|v| v.is_finite() && v.abs() <= 1.0));
 }
 
 #[test]
 fn sparse_echoes_survive_bypass_before_the_first_repeat() {
-    for (on, time) in [(P::DelayOn, P::DelayMs), (P::Delay2On, P::Delay2Ms), (P::ReverbOn, P::ReverbPreMs)] {
+    for (on, time) in [
+        (P::DelayOn, P::DelayMs),
+        (P::Delay2On, P::Delay2Ms),
+        (P::ReverbOn, P::ReverbPreMs),
+    ] {
         let p = clean_params();
         p.set(on, 1.0);
         p.set(time, 300.0);
@@ -308,7 +425,10 @@ fn sparse_echoes_survive_bypass_before_the_first_repeat() {
                 p.set(on, 0.0);
             }
         });
-        assert!(peak(&l[19200..28800]) > 1e-4, "missing first repeat for {on:?}");
+        assert!(
+            peak(&l[19200..28800]) > 1e-4,
+            "missing first repeat for {on:?}"
+        );
         if on != P::ReverbOn {
             assert!(peak(&l[33600..36000]) > 1e-4, "feedback cut in the gap");
         }
@@ -317,8 +437,9 @@ fn sparse_echoes_survive_bypass_before_the_first_repeat() {
 
 #[test]
 fn cabinet_changes_are_smooth_and_do_not_replay_old_audio() {
-    let (a, b) = toggle_with("cabinet change", &|p| p.set(P::CabOn, 1.0),
-        &|p, on| p.set(P::CabIr, if on { 0.0 } else { 2.0 }));
+    let (a, b) = toggle_with("cabinet change", &|p| p.set(P::CabOn, 1.0), &|p, on| {
+        p.set(P::CabIr, if on { 0.0 } else { 2.0 })
+    });
     assert!(a < -55.0 && b < -55.0);
     let p = clean_params();
     p.set(P::CabOn, 1.0);
@@ -346,7 +467,11 @@ fn replacing_a_live_ir_mid_fade_keeps_the_waveform_continuous() {
         if (100..105).contains(&b) {
             let mut ir = vec![0.0; if b % 2 == 0 { 1 } else { 257 }];
             *ir.last_mut().unwrap() = if b % 2 == 0 { 1.0 } else { -1.0 };
-            handles.cmds.push(Cmd::SetIr(3, Box::new(IrSpectrum::new(&ir, "live")))).ok().unwrap();
+            handles
+                .cmds
+                .push(Cmd::SetIr(3, Box::new(IrSpectrum::new(&ir, "live"))))
+                .ok()
+                .unwrap();
         }
     });
     let burst = db(peak(&highpass(&l, 4000.0)[99 * BLOCK..110 * BLOCK]) / peak(&l));

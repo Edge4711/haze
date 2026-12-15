@@ -20,8 +20,16 @@ fn pluck(hz: f32, secs: f32, b: f32, seed: u32) -> Vec<f32> {
                 if f > FS * 0.45 {
                     break;
                 }
-                let amp = if k == 1 { 0.35 } else if k == 2 { 1.0 } else { 0.8 / kf };
-                y += amp * (std::f32::consts::TAU * f * t + kf).sin() * (-t * (1.0 + 0.6 * kf)).exp();
+                let amp = if k == 1 {
+                    0.35
+                } else if k == 2 {
+                    1.0
+                } else {
+                    0.8 / kf
+                };
+                y += amp
+                    * (std::f32::consts::TAU * f * t + kf).sin()
+                    * (-t * (1.0 + 0.6 * kf)).exp();
             }
             s ^= s << 13;
             s ^= s >> 17;
@@ -52,15 +60,33 @@ fn every_string_of_every_tuning_reads_right() {
         for &m in tu.strings {
             let hz = 440.0 * 2f32.powf((m as f32 - 69.0) / 12.0);
             let p = read(hz, 0.0);
-            assert_eq!(p.midi, m, "{}: string {m} ({hz:.2} Hz) read as {p:?}", tu.name);
+            assert_eq!(
+                p.midi, m,
+                "{}: string {m} ({hz:.2} Hz) read as {p:?}",
+                tu.name
+            );
             worst = worst.max(p.cents.abs());
-            assert!(p.cents.abs() < 0.25, "{}: {hz:.2} Hz off by {:.2} cents", tu.name, p.cents);
+            assert!(
+                p.cents.abs() < 0.25,
+                "{}: {hz:.2} Hz off by {:.2} cents",
+                tu.name,
+                p.cents
+            );
             // a real wound string's partials run sharp (inharmonicity B ≈ 1e-4 lifts the 3rd
             // by ~0.6 cent): the periodicity reading follows a little, as the ear does, but
             // must never leave the note
             let q = read(hz, 0.00008);
-            assert_eq!(q.midi, m, "{}: inharmonic string {m} read as {q:?}", tu.name);
-            assert!(q.cents.abs() < 1.0, "{}: inharmonic {hz:.2} Hz off by {:.2} cents", tu.name, q.cents);
+            assert_eq!(
+                q.midi, m,
+                "{}: inharmonic string {m} read as {q:?}",
+                tu.name
+            );
+            assert!(
+                q.cents.abs() < 1.0,
+                "{}: inharmonic {hz:.2} Hz off by {:.2} cents",
+                tu.name,
+                q.cents
+            );
         }
     }
     eprintln!("worst error over all strings: {worst:.3} cents");
@@ -68,10 +94,21 @@ fn every_string_of_every_tuning_reads_right() {
 
 #[test]
 fn detuned_strings_read_their_cents() {
-    for (hz, cents) in [(82.41, -12.0), (110.0, 7.5), (146.83, -3.0), (196.0, 1.0), (246.94, 20.0), (329.63, -0.5)] {
+    for (hz, cents) in [
+        (82.41, -12.0),
+        (110.0, 7.5),
+        (146.83, -3.0),
+        (196.0, 1.0),
+        (246.94, 20.0),
+        (329.63, -0.5),
+    ] {
         let f = hz * 2f32.powf(cents / 1200.0);
         let p = read(f, 0.0);
-        assert!((p.cents - cents).abs() < 0.3, "{f:.2} Hz: want {cents} cents, got {:.2}", p.cents);
+        assert!(
+            (p.cents - cents).abs() < 0.3,
+            "{f:.2} Hz: want {cents} cents, got {:.2}",
+            p.cents
+        );
     }
 }
 
@@ -101,7 +138,10 @@ fn silence_and_noise_give_no_reading() {
         s ^= s << 5;
         t.push(0.3 * ((s as f32 / u32::MAX as f32) * 2.0 - 1.0));
     }
-    assert!(t.estimate().is_none(), "white noise must not read as a note");
+    assert!(
+        t.estimate().is_none(),
+        "white noise must not read as a note"
+    );
 }
 
 #[test]
@@ -129,7 +169,10 @@ fn estimate_is_cheap() {
     }
     eprintln!("estimate: {per:.2} ms");
     // 15 estimates per second on the UI thread: stay well under 1 % of a core in release
-    assert!(per < if cfg!(debug_assertions) { 60.0 } else { 1.5 }, "{per:.2} ms per estimate");
+    assert!(
+        per < if cfg!(debug_assertions) { 60.0 } else { 1.5 },
+        "{per:.2} ms per estimate"
+    );
 }
 
 /// A real string through a pickup: pitch wobbling ±2 cents (beating partials, string drift)
@@ -151,13 +194,21 @@ fn wobbly(hz: impl Fn(f32) -> f32, secs: f32, seed: u32) -> Vec<f32> {
             if i % 1440 == 0 {
                 step = rnd();
             }
-            let cents = 2.0 * (std::f32::consts::TAU * 4.3 * t).sin() + 1.2 * (std::f32::consts::TAU * 1.7 * t).sin() + step;
+            let cents = 2.0 * (std::f32::consts::TAU * 4.3 * t).sin()
+                + 1.2 * (std::f32::consts::TAU * 1.7 * t).sin()
+                + step;
             let f = hz(t) * 2f32.powf(cents / 1200.0);
             let mut y = 0.0;
             for (k, p) in ph.iter_mut().enumerate() {
                 let kf = (k + 1) as f32;
                 *p = (*p + kf * f / FS).fract();
-                let amp = if k == 0 { 0.4 } else if k == 1 { 1.0 } else { 0.7 / kf };
+                let amp = if k == 0 {
+                    0.4
+                } else if k == 1 {
+                    1.0
+                } else {
+                    0.7 / kf
+                };
                 y += amp * (std::f32::consts::TAU * *p).sin();
             }
             0.1 * y * (-t * 0.4).exp() + 0.003 * rnd()
@@ -209,7 +260,9 @@ fn needle_stands_still_on_a_wobbling_string() {
 fn needle_follows_a_turning_peg() {
     // tuning up 25 cents over 0.4 s from 1.5 s on: within 1.5 cents of the string 0.4 s later
     let target = 110.0;
-    let f = |t: f32| target * 2f32.powf(((t - 1.5) / 0.4).clamp(0.0, 1.0) * 25.0 / 1200.0 - 25.0 / 1200.0);
+    let f = |t: f32| {
+        target * 2f32.powf(((t - 1.5) / 0.4).clamp(0.0, 1.0) * 25.0 / 1200.0 - 25.0 / 1200.0)
+    };
     let x = wobbly(f, 3.5, 77);
     let (sm, _) = readouts(&x, 0.6, f);
     let late: Vec<f32> = sm.iter().filter(|p| p.0 > 2.3).map(|p| p.1).collect();
@@ -233,5 +286,8 @@ fn short_dropout_keeps_the_reading() {
             blank += 1;
         }
     }
-    assert_eq!(blank, 0, "the display blanked {blank} times through a 200 ms dropout");
+    assert_eq!(
+        blank, 0,
+        "the display blanked {blank} times through a 200 ms dropout"
+    );
 }

@@ -16,7 +16,12 @@ pub struct History<T> {
 
 impl<T: Clone + PartialEq> History<T> {
     pub fn new(base: T) -> Self {
-        Self { undo: Vec::new(), redo: Vec::new(), base, last: None }
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            base,
+            last: None,
+        }
     }
 
     /// Forget everything; `base` is the new starting point (another tone was loaded).
@@ -32,7 +37,8 @@ impl<T: Clone + PartialEq> History<T> {
         if *cur == self.base {
             return;
         }
-        let merge = self.last.is_some_and(|t| now.duration_since(t) < MERGE) && !self.undo.is_empty();
+        let merge =
+            self.last.is_some_and(|t| now.duration_since(t) < MERGE) && !self.undo.is_empty();
         if !merge {
             let prev = std::mem::replace(&mut self.base, cur.clone());
             self.undo.push(prev);

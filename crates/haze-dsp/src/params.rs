@@ -195,7 +195,10 @@ params! {
 }
 
 const NAMED: usize = P::NamOn as usize + 1;
-const _: () = assert!(DEFAULTS.len() == NAMED, "NamOn must stay the last named parameter");
+const _: () = assert!(
+    DEFAULTS.len() == NAMED,
+    "NamOn must stay the last named parameter"
+);
 
 /// EQ slots after the named parameters, addressed through `Params::eq`: 0 = EQ, 1 = EQ 2,
 /// 2 = a PARAMETRIC / GRAPHIC EQ in the MOD or FX slot. Each holds `EqKey` values.
@@ -227,7 +230,11 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Params { v: std::array::from_fn(|i| AtomicU32::new(DEFAULTS.get(i).copied().unwrap_or(0.0).to_bits())) }
+        Params {
+            v: std::array::from_fn(|i| {
+                AtomicU32::new(DEFAULTS.get(i).copied().unwrap_or(0.0).to_bits())
+            }),
+        }
     }
 }
 

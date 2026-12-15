@@ -34,7 +34,10 @@ fn id(root: &Path) -> Option<String> {
 pub fn set(root: &Path, on: bool) {
     let mut b = [0u8; 16];
     let txt = if on && getrandom::getrandom(&mut b).is_ok() {
-        format!("on {}\n", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+        format!(
+            "on {}\n",
+            b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+        )
     } else {
         "off\n".into()
     };
@@ -62,10 +65,18 @@ fn body(id: &str, amp: Option<&str>) -> String {
 
 /// `amp`: identity family as hex, e.g. `0705`.
 pub fn ping(root: &Path, amp: Option<String>) {
-    let (Some(url), Some(id)) = (url(), id(root)) else { return };
-    let day = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+    let (Some(url), Some(id)) = (url(), id(root)) else {
+        return;
+    };
+    let day = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400);
     let last = root.join(LAST);
-    if !due(&std::fs::read_to_string(&last).unwrap_or_default(), day, amp.as_deref()) {
+    if !due(
+        &std::fs::read_to_string(&last).unwrap_or_default(),
+        day,
+        amp.as_deref(),
+    ) {
         return;
     }
     std::thread::spawn(move || {

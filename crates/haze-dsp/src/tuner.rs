@@ -34,7 +34,9 @@ pub struct Pitch {
     pub clarity: f32,
 }
 
-pub const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+pub const NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 /// Name of a MIDI note without octave.
 pub fn note_name(midi: i32) -> &'static str {
@@ -48,16 +50,46 @@ pub struct Tuning {
 }
 
 pub const TUNINGS: [Tuning; 10] = [
-    Tuning { name: "Standard E", strings: &[40, 45, 50, 55, 59, 64] },
-    Tuning { name: "Drop D", strings: &[38, 45, 50, 55, 59, 64] },
-    Tuning { name: "E♭ Standard", strings: &[39, 44, 49, 54, 58, 63] },
-    Tuning { name: "D Standard", strings: &[38, 43, 48, 53, 57, 62] },
-    Tuning { name: "Drop C", strings: &[36, 43, 48, 53, 57, 62] },
-    Tuning { name: "DADGAD", strings: &[38, 45, 50, 55, 57, 62] },
-    Tuning { name: "Open G", strings: &[38, 43, 50, 55, 59, 62] },
-    Tuning { name: "Open D", strings: &[38, 45, 50, 54, 57, 62] },
-    Tuning { name: "7-string B", strings: &[35, 40, 45, 50, 55, 59, 64] },
-    Tuning { name: "Bass E", strings: &[28, 33, 38, 43] },
+    Tuning {
+        name: "Standard E",
+        strings: &[40, 45, 50, 55, 59, 64],
+    },
+    Tuning {
+        name: "Drop D",
+        strings: &[38, 45, 50, 55, 59, 64],
+    },
+    Tuning {
+        name: "E♭ Standard",
+        strings: &[39, 44, 49, 54, 58, 63],
+    },
+    Tuning {
+        name: "D Standard",
+        strings: &[38, 43, 48, 53, 57, 62],
+    },
+    Tuning {
+        name: "Drop C",
+        strings: &[36, 43, 48, 53, 57, 62],
+    },
+    Tuning {
+        name: "DADGAD",
+        strings: &[38, 45, 50, 55, 57, 62],
+    },
+    Tuning {
+        name: "Open G",
+        strings: &[38, 43, 50, 55, 59, 62],
+    },
+    Tuning {
+        name: "Open D",
+        strings: &[38, 45, 50, 54, 57, 62],
+    },
+    Tuning {
+        name: "7-string B",
+        strings: &[35, 40, 45, 50, 55, 59, 64],
+    },
+    Tuning {
+        name: "Bass E",
+        strings: &[28, 33, 38, 43],
+    },
 ];
 
 /// Index of the string closest to a fractional MIDI note.
@@ -210,7 +242,8 @@ impl Tuner {
                 let cents = (med - s).abs() * 100.0;
                 // the first estimates of a note: a running mean, the fastest way off the
                 // pick attack's first guess
-                let a = (SETTLE + (FOLLOW - SETTLE) * (cents / FOLLOW_CENTS).clamp(0.0, 1.0)).max(1.0 / self.hist_n as f32);
+                let a = (SETTLE + (FOLLOW - SETTLE) * (cents / FOLLOW_CENTS).clamp(0.0, 1.0))
+                    .max(1.0 / self.hist_n as f32);
                 // a muddy window (chord, dying string) moves the reading less
                 s + (med - s) * a * raw.clarity.clamp(0.6, 1.0)
             }

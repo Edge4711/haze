@@ -14,7 +14,10 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ")
+    b.iter()
+        .map(|x| format!("{x:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Everything that arrives until `quiet` passes with nothing new (or `max` in total).
@@ -42,7 +45,11 @@ fn reads(map: Model) -> Vec<(String, u32, u32)> {
         v.push((format!("name {}", map.slot_label(s)), map.user_patch(s), 16));
     }
     for b in map.blocks() {
-        v.push((format!("TEMP {}", b.key), map.temp_patch() + b.addr, b.len as u32));
+        v.push((
+            format!("TEMP {}", b.key),
+            map.temp_patch() + b.addr,
+            b.len as u32,
+        ));
     }
     v
 }
@@ -67,7 +74,10 @@ fn read_map(
             let _ = writeln!(r, "  (no reply)");
             // a model that ignores this id: stop after a few, the rest would be the same
             if silent >= 4 && !answered {
-                let _ = writeln!(r, "  … no replies to this model id, skipping the remaining reads");
+                let _ = writeln!(
+                    r,
+                    "  … no replies to this model id, skipping the remaining reads"
+                );
                 break;
             }
         } else {
@@ -85,7 +95,13 @@ fn read_map(
 pub fn sysex_dump(port: Option<&str>, listen: Duration) -> Result<String, String> {
     let want = port.unwrap_or("KATANA").to_uppercase();
     let mut r = String::new();
-    let _ = writeln!(r, "# haze sysex-dump {} · {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    let _ = writeln!(
+        r,
+        "# haze sysex-dump {} · {} {}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     let _ = writeln!(r, "# read-only: Identity Request + RQ1 reads, no DT1 sent");
 
     let mut inp = MidiInput::new("haze-dump").map_err(|e| e.to_string())?;
@@ -99,8 +115,14 @@ pub fn sysex_dump(port: Option<&str>, listen: Duration) -> Result<String, String
         let _ = writeln!(r, "out  {}", out.port_name(&p).unwrap_or_default());
     }
     let pick = |n: String| n.to_uppercase().contains(&want);
-    let ip = inp.ports().into_iter().find(|p| inp.port_name(p).map(pick).unwrap_or(false));
-    let op = out.ports().into_iter().find(|p| out.port_name(p).map(pick).unwrap_or(false));
+    let ip = inp
+        .ports()
+        .into_iter()
+        .find(|p| inp.port_name(p).map(pick).unwrap_or(false));
+    let op = out
+        .ports()
+        .into_iter()
+        .find(|p| out.port_name(p).map(pick).unwrap_or(false));
     let (Some(ip), Some(op)) = (ip, op) else {
         let _ = writeln!(r, "\nno MIDI port matching \"{want}\" (pass part of the port name as the second argument)");
         return Ok(r);
@@ -109,11 +131,18 @@ pub fn sysex_dump(port: Option<&str>, listen: Duration) -> Result<String, String
 
     let (tx, rx) = channel();
     let _in = inp
-        .connect(&ip, "haze-dump-in", move |_, m, _| {
-            let _ = tx.send(m.to_vec());
-        }, ())
+        .connect(
+            &ip,
+            "haze-dump-in",
+            move |_, m, _| {
+                let _ = tx.send(m.to_vec());
+            },
+            (),
+        )
         .map_err(|e| e.to_string())?;
-    let mut out = out.connect(&op, "haze-dump-out").map_err(|e| e.to_string())?;
+    let mut out = out
+        .connect(&op, "haze-dump-out")
+        .map_err(|e| e.to_string())?;
     let mut send = |m: &[u8]| out.send(m).map_err(|e| e.to_string());
 
     let _ = writeln!(r, "\n## identity\n> {}", hex(&sysex::IDENTITY_REQUEST));
@@ -136,15 +165,26 @@ pub fn sysex_dump(port: Option<&str>, listen: Duration) -> Result<String, String
     // The MkII map, read with the MkII model id. On another model some of these stay silent or
     // answer with different lengths, which is exactly what is worth seeing.
     let dev = dev.unwrap_or(0x10);
-    let _ = writeln!(r, "\n## rq1 (model id {}, device {dev:02X})", hex(&sysex::MODEL_ID));
+    let _ = writeln!(
+        r,
+        "\n## rq1 (model id {}, device {dev:02X})",
+        hex(&sysex::MODEL_ID)
+    );
     read_map(&mut r, &rx, &mut send, &sysex::MODEL_ID, dev, Model::Mk2)?;
 
     // Gen 3 is family `07 05` with model id `01 05 07`. For another `xx 05` family (KATANA Air EX
     // is `0C 05`) try the same pattern and the Gen 3 map. A guess, but only reads. The Gen 3
     // capture used device `10`, so that is tried too if the identity's device id stays silent.
     if let Some(model) = family.and_then(guess_model_id) {
-        for d in [Some(dev), (dev != 0x10).then_some(0x10)].into_iter().flatten() {
-            let _ = writeln!(r, "\n## rq1 Gen 3 map (model id {}, device {d:02X})", hex(&model));
+        for d in [Some(dev), (dev != 0x10).then_some(0x10)]
+            .into_iter()
+            .flatten()
+        {
+            let _ = writeln!(
+                r,
+                "\n## rq1 Gen 3 map (model id {}, device {d:02X})",
+                hex(&model)
+            );
             if read_map(&mut r, &rx, &mut send, &model, d, Model::Gen3)? {
                 break;
             }
@@ -152,8 +192,15 @@ pub fn sysex_dump(port: Option<&str>, listen: Duration) -> Result<String, String
     }
 
     if !listen.is_zero() {
-        let _ = writeln!(r, "\n## listen {} s (turn a knob, change a channel)", listen.as_secs());
-        eprintln!("listening {} s: turn a knob or change a channel on the amp…", listen.as_secs());
+        let _ = writeln!(
+            r,
+            "\n## listen {} s (turn a knob, change a channel)",
+            listen.as_secs()
+        );
+        eprintln!(
+            "listening {} s: turn a knob or change a channel on the amp…",
+            listen.as_secs()
+        );
         let got = collect(&rx, listen, listen);
         for g in &got {
             let _ = writeln!(r, "< {}", hex(g));
@@ -171,7 +218,10 @@ mod tests {
 
     #[test]
     fn guess_follows_the_gen3_pattern() {
-        assert_eq!(guess_model_id(sysex::GEN3_FAMILY), Some(sysex::GEN3_MODEL_ID));
+        assert_eq!(
+            guess_model_id(sysex::GEN3_FAMILY),
+            Some(sysex::GEN3_MODEL_ID)
+        );
         assert_eq!(guess_model_id([0x0C, 0x05]), Some([0x01, 0x05, 0x0C]));
         assert_eq!(guess_model_id([0x33, 0x03]), None);
     }

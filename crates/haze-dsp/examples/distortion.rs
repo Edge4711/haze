@@ -15,7 +15,9 @@ fn run(p: Arc<Params>, f: f32, amp: f32) -> Vec<f32> {
     p.set(P::GateOn, 0.0);
     p.set(P::HumHz, 0.0);
     let n = (3.0 * FS) as usize;
-    let input: Vec<f32> = (0..n).map(|i| amp * (std::f32::consts::TAU * f * i as f32 / FS).sin()).collect();
+    let input: Vec<f32> = (0..n)
+        .map(|i| amp * (std::f32::consts::TAU * f * i as f32 / FS).sin())
+        .collect();
     let (mut chain, _h) = Chain::new(FS, p, Arc::new(Meters::default()), None);
     let mut out = vec![0f32; n];
     let mut r = vec![0f32; 128];
@@ -29,9 +31,18 @@ fn run(p: Arc<Params>, f: f32, amp: f32) -> Vec<f32> {
 fn nhr(y: &[f32], f: f32) -> (f32, f32) {
     let n = FS as usize;
     let seg = &y[y.len() - n..];
-    let mut buf: Vec<f32> = seg.iter().enumerate().map(|(i, v)| v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos())).collect();
-    let mut spec = RealFftPlanner::<f32>::new().plan_fft_forward(n).make_output_vec();
-    RealFftPlanner::<f32>::new().plan_fft_forward(n).process(&mut buf, &mut spec).unwrap();
+    let mut buf: Vec<f32> = seg
+        .iter()
+        .enumerate()
+        .map(|(i, v)| v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos()))
+        .collect();
+    let mut spec = RealFftPlanner::<f32>::new()
+        .plan_fft_forward(n)
+        .make_output_vec();
+    RealFftPlanner::<f32>::new()
+        .plan_fft_forward(n)
+        .process(&mut buf, &mut spec)
+        .unwrap();
     let (mut harm, mut other, mut fund) = (0f64, 0f64, 0f64);
     for (k, c) in spec.iter().enumerate().skip(20) {
         let e = c.norm_sqr() as f64;
@@ -48,14 +59,30 @@ fn nhr(y: &[f32], f: f32) -> (f32, f32) {
     let peak = seg.iter().fold(0f32, |m, v| m.max(v.abs()));
     let thd = 10.0 * ((harm - fund) / fund).log10();
     eprint!("THD {thd:+6.1} dB  ");
-    ((10.0 * (other / (harm + other)).log10()) as f32, 20.0 * peak.log10())
+    (
+        (10.0 * (other / (harm + other)).log10()) as f32,
+        20.0 * peak.log10(),
+    )
 }
 
 fn amp_thd(v: i32, gain: f32, master: f32, sag: f32, f: f32, amp: f32) -> f32 {
     let mut a = haze_dsp::blocks::Amp::new(FS);
     let n = (3.0 * FS) as usize;
     let y: Vec<f32> = (0..n)
-        .map(|i| a.tick(amp * (std::f32::consts::TAU * f * i as f32 / FS).sin(), v, gain, 0.45, 0.55, 0.62, 0.58, 0.5, master, sag))
+        .map(|i| {
+            a.tick(
+                amp * (std::f32::consts::TAU * f * i as f32 / FS).sin(),
+                v,
+                gain,
+                0.45,
+                0.55,
+                0.62,
+                0.58,
+                0.5,
+                master,
+                sag,
+            )
+        })
         .collect();
     nhr(&y, f);
     0.0
@@ -63,7 +90,13 @@ fn amp_thd(v: i32, gain: f32, master: f32, sag: f32, f: f32, amp: f32) -> f32 {
 
 fn main() {
     if std::env::args().any(|a| a == "amp") {
-        for (sag, m) in [(0.25, 0.55), (0.0, 0.55), (0.25, 0.3), (0.0, 0.3), (0.0, 0.1)] {
+        for (sag, m) in [
+            (0.25, 0.55),
+            (0.0, 0.55),
+            (0.25, 0.3),
+            (0.0, 0.3),
+            (0.0, 0.1),
+        ] {
             for g in [0.3f32, 0.1] {
                 eprint!("clean g {g} m {m} sag {sag} 82 Hz -6 dBFS: ");
                 amp_thd(1, g, m, sag, 82.0, 0.5);
@@ -116,7 +149,14 @@ fn main() {
                 p.set(P::AmpVoicing, v);
                 p.set(P::AmpGain, g);
                 p.set(P::AmpMaster, m);
-                p.set(P::CabIr, match v as i32 { 0 => 0.0, 1 | 2 => 1.0, _ => 2.0 });
+                p.set(
+                    P::CabIr,
+                    match v as i32 {
+                        0 => 0.0,
+                        1 | 2 => 1.0,
+                        _ => 2.0,
+                    },
+                );
                 p.set(P::DriveOn, drive as i32 as f32);
                 let (r, pk) = nhr(&run(p, f, amp), f);
                 println!("{name:<16} {f:>5} Hz in {:+5.1} dBFS: non-harmonic {r:+6.1} dB  out peak {pk:+5.1}", 20.0 * amp.log10());

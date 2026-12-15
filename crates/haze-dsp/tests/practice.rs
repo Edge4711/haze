@@ -82,7 +82,12 @@ fn shuffle_swings_the_offbeat() {
 fn chain(p: &Arc<Params>) -> (Chain, haze_dsp::chain::ChainHandles, Arc<Meters>) {
     let m = Arc::new(Meters::default());
     let (mut c, mut h) = Chain::new(FS, p.clone(), m.clone(), None);
-    h.cmds.push(Cmd::SetLoopBuffer(vec![0f32; 4 * 48000 * 20].into_boxed_slice())).ok().unwrap();
+    h.cmds
+        .push(Cmd::SetLoopBuffer(
+            vec![0f32; 4 * 48000 * 20].into_boxed_slice(),
+        ))
+        .ok()
+        .unwrap();
     let mut l = [0f32; 64];
     let mut r = [0f32; 64];
     c.process(&[0.0; 64], &mut l, &mut r);
@@ -109,14 +114,23 @@ fn synced_loop_is_whole_bars() {
     h.cmds.push(Cmd::Loop(LoopAction::Cycle)).ok().unwrap();
     run(&mut c, 64);
     assert_eq!(m.loop_wait.load(Relaxed), 1, "REC waits for the bar line");
-    assert_eq!(LoopState::from_u32(m.loop_state.load(Relaxed)), LoopState::Empty);
+    assert_eq!(
+        LoopState::from_u32(m.loop_state.load(Relaxed)),
+        LoopState::Empty
+    );
     run(&mut c, 96000 - 30080 + 640);
-    assert_eq!(LoopState::from_u32(m.loop_state.load(Relaxed)), LoopState::Recording);
+    assert_eq!(
+        LoopState::from_u32(m.loop_state.load(Relaxed)),
+        LoopState::Recording
+    );
     // close a bit after the start of bar 3: the loop runs on to the end of that bar
     run(&mut c, 96000 + 20000);
     h.cmds.push(Cmd::Loop(LoopAction::Cycle)).ok().unwrap();
     run(&mut c, 96000);
-    assert_eq!(LoopState::from_u32(m.loop_state.load(Relaxed)), LoopState::Playing);
+    assert_eq!(
+        LoopState::from_u32(m.loop_state.load(Relaxed)),
+        LoopState::Playing
+    );
     let len = m.loop_len.load(Relaxed) as usize;
     assert_eq!(len % 96000, 0, "loop of {len} frames is not whole 2 s bars");
     assert_eq!(len, 2 * 96000);
@@ -130,11 +144,17 @@ fn count_in_then_record() {
     h.cmds.push(Cmd::Loop(LoopAction::Cycle)).ok().unwrap();
     run(&mut c, 64 * 10);
     assert_eq!(m.loop_wait.load(Relaxed), 2, "counting in");
-    assert_eq!(LoopState::from_u32(m.loop_state.load(Relaxed)), LoopState::Empty);
+    assert_eq!(
+        LoopState::from_u32(m.loop_state.load(Relaxed)),
+        LoopState::Empty
+    );
     // one 4/4 bar at 120 BPM = 2 s
     run(&mut c, 96000);
     assert_eq!(m.loop_wait.load(Relaxed), 0);
-    assert_eq!(LoopState::from_u32(m.loop_state.load(Relaxed)), LoopState::Recording);
+    assert_eq!(
+        LoopState::from_u32(m.loop_state.load(Relaxed)),
+        LoopState::Recording
+    );
     // counting clicks were audible: the output was not silent during the count bar
 }
 
@@ -158,7 +178,14 @@ fn count_in_is_audible() {
 #[test]
 fn speed_trainer_raises_tempo_to_target() {
     let p = Arc::new(Params::default());
-    for (k, v) in [(P::DrumOn, 1.0), (P::Bpm, 200.0), (P::TrainerOn, 1.0), (P::TrainerStep, 10.0), (P::TrainerBars, 1.0), (P::TrainerTarget, 230.0)] {
+    for (k, v) in [
+        (P::DrumOn, 1.0),
+        (P::Bpm, 200.0),
+        (P::TrainerOn, 1.0),
+        (P::TrainerStep, 10.0),
+        (P::TrainerBars, 1.0),
+        (P::TrainerTarget, 230.0),
+    ] {
         p.set(k, v);
     }
     let (mut c, _h, _) = chain(&p);
@@ -170,7 +197,8 @@ fn speed_trainer_raises_tempo_to_target() {
 fn out_rms(p: &Arc<Params>, secs: f32) -> f32 {
     let out = haze_dsp::render_offline(p.clone(), FS, secs);
     let skip = FS as usize;
-    let ms: f64 = out[skip..].iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / (out.len() - skip) as f64;
+    let ms: f64 =
+        out[skip..].iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / (out.len() - skip) as f64;
     10.0 * ms.log10() as f32
 }
 
@@ -187,19 +215,31 @@ fn mixer_balance_drums_against_guitar() {
     p.set(P::DrumLevel, 1.0);
     p.set(P::Bpm, 110.0);
     let drums = out_rms(&p, 8.0);
-    eprintln!("guitar {guitar:.1} dBFS, drums {drums:.1} dBFS (makeup {:.1} dB)", 20.0 * haze_dsp::chain::DRUM_MAKEUP.log10());
-    assert!((drums - (guitar - 3.0)).abs() < 2.5, "drums {drums:.1} vs guitar {guitar:.1}");
+    eprintln!(
+        "guitar {guitar:.1} dBFS, drums {drums:.1} dBFS (makeup {:.1} dB)",
+        20.0 * haze_dsp::chain::DRUM_MAKEUP.log10()
+    );
+    assert!(
+        (drums - (guitar - 3.0)).abs() < 2.5,
+        "drums {drums:.1} vs guitar {guitar:.1}"
+    );
 }
 
 fn energy(d: &mut Drums, pattern: usize, secs: f32) -> f64 {
-    (0..(FS * secs) as usize).map(|_| d.tick(120.0, pattern, 0)).map(|(l, r)| (l * l + r * r) as f64).sum()
+    (0..(FS * secs) as usize)
+        .map(|_| d.tick(120.0, pattern, 0))
+        .map(|(l, r)| (l * l + r * r) as f64)
+        .sum()
 }
 
 #[test]
 fn user_groove_plays_what_the_grid_says() {
     use haze_dsp::practice::{groove_rows, row_cell, row_set, Kit, USER};
     let mut d = Drums::new(FS);
-    d.set_kit(&Kit { fills: 0, ..Kit::default() });
+    d.set_kit(&Kit {
+        fills: 0,
+        ..Kit::default()
+    });
     assert!(energy(&mut d, USER, 2.0) < 1e-9, "an empty grid is silent");
     // a kick on every beat
     let kick = (0..16).step_by(4).fold(0, |r, s| row_set(r, s, 3));
@@ -212,11 +252,22 @@ fn user_groove_plays_what_the_grid_says() {
     assert_eq!(len, 16);
     let mut a = Drums::new(FS);
     let mut b = Drums::new(FS);
-    a.set_kit(&Kit { fills: 0, human: 0.0, ..Kit::default() });
-    b.set_kit(&Kit { fills: 0, human: 0.0, ..Kit::default() });
+    a.set_kit(&Kit {
+        fills: 0,
+        human: 0.0,
+        ..Kit::default()
+    });
+    b.set_kit(&Kit {
+        fills: 0,
+        human: 0.0,
+        ..Kit::default()
+    });
     b.set_user(rows, len);
     let (ea, eb) = (energy(&mut a, 1, 4.0), energy(&mut b, USER, 4.0));
-    assert!((ea / eb - 1.0).abs() < 0.05, "preset {ea:.1} vs its copy {eb:.1}");
+    assert!(
+        (ea / eb - 1.0).abs() < 0.05,
+        "preset {ea:.1} vs its copy {eb:.1}"
+    );
 }
 
 #[test]
@@ -224,16 +275,26 @@ fn kit_levels_mute_their_voices() {
     use haze_dsp::practice::Kit;
     let mut on = Drums::new(FS);
     let mut off = Drums::new(FS);
-    off.set_kit(&Kit { levels: [0.0; 6], ..Kit::default() });
+    off.set_kit(&Kit {
+        levels: [0.0; 6],
+        ..Kit::default()
+    });
     assert!(energy(&mut on, 1, 2.0) > 1.0);
-    assert!(energy(&mut off, 1, 2.0) < 1e-9, "every group at 0 silences the kit");
+    assert!(
+        energy(&mut off, 1, 2.0) < 1e-9,
+        "every group at 0 silences the kit"
+    );
 }
 
 #[test]
 fn humanise_keeps_the_bar_line_on_the_grid() {
     use haze_dsp::practice::Kit;
     let mut d = Drums::new(FS);
-    d.set_kit(&Kit { human: 1.0, swing: 1.0, ..Kit::default() });
+    d.set_kit(&Kit {
+        human: 1.0,
+        swing: 1.0,
+        ..Kit::default()
+    });
     let mut bars = vec![];
     for i in 0..(FS as usize * 9) {
         d.tick(120.0, 1, 0);
@@ -268,7 +329,10 @@ fn guitar_fader_is_a_monitor_level_the_looper_records_pre_fader() {
     h.cmds.push(Cmd::Loop(LoopAction::Cycle)).ok().unwrap();
     p.set(P::Source, 0.0);
     run(&mut c, 64 * 750);
-    assert_eq!(LoopState::from_u32(m.loop_state.load(Relaxed)), LoopState::Playing);
+    assert_eq!(
+        LoopState::from_u32(m.loop_state.load(Relaxed)),
+        LoopState::Playing
+    );
     let lp = haze_dsp::Meters::take_peak(&m.loop_peak);
     assert!(lp > 0.05, "the loop holds the guitar and plays it: {lp}");
 }
@@ -285,8 +349,12 @@ fn loop_export_and_import_roundtrip() {
     }
     lp.action(LoopAction::Cycle);
     assert_eq!(lp.state, LoopState::Playing);
-    assert!(lp.begin_export(vec![0f32; 10].into_boxed_slice()).is_err(), "too small");
-    lp.begin_export(vec![0f32; 48000 * 2].into_boxed_slice()).unwrap();
+    assert!(
+        lp.begin_export(vec![0f32; 10].into_boxed_slice()).is_err(),
+        "too small"
+    );
+    lp.begin_export(vec![0f32; 48000 * 2].into_boxed_slice())
+        .unwrap();
     let mut out = None;
     for _ in 0..16 {
         if let Some(r) = lp.pump_export(4096, &[]) {
@@ -296,7 +364,10 @@ fn loop_export_and_import_roundtrip() {
     }
     let (buf, n) = out.expect("export finishes in slices");
     assert_eq!(n, frames);
-    assert!((buf[2 * 100] - (1.0f32).sin() * 0.5).abs() < 1e-5 && (buf[2 * 100 + 1] - 0.25).abs() < 1e-6);
+    assert!(
+        (buf[2 * 100] - (1.0f32).sin() * 0.5).abs() < 1e-5
+            && (buf[2 * 100 + 1] - 0.25).abs() < 1e-6
+    );
 
     let path = std::env::temp_dir().join("haze-loop-roundtrip.wav");
     haze_dsp::write_wav(&path, 48000, &buf[..n * 2]).unwrap();
@@ -314,10 +385,19 @@ fn loop_export_and_import_roundtrip() {
 fn extra_tracks_follow_the_first_loop() {
     let p = Arc::new(Params::default());
     let (mut c, mut h, m) = chain(&p);
-    h.cmds.push(Cmd::SetTrackBuffer(1, vec![0f32; 4 * 48000 * 20].into_boxed_slice())).ok().unwrap();
+    h.cmds
+        .push(Cmd::SetTrackBuffer(
+            1,
+            vec![0f32; 4 * 48000 * 20].into_boxed_slice(),
+        ))
+        .ok()
+        .unwrap();
     let st = |i: u32| LoopState::from_u32((m.loop_tracks.load(Relaxed) >> (4 * i)) & 15);
     // a track needs the first loop to exist
-    h.cmds.push(Cmd::LoopTrack(1, LoopAction::Cycle)).ok().unwrap();
+    h.cmds
+        .push(Cmd::LoopTrack(1, LoopAction::Cycle))
+        .ok()
+        .unwrap();
     run(&mut c, 640);
     assert_eq!(st(1), LoopState::Empty);
     // record 1 s on track 1 (counting in is off: no drums), close it
@@ -330,10 +410,16 @@ fn extra_tracks_follow_the_first_loop() {
     let len = m.loop_len.load(Relaxed);
     assert!((47000..49000).contains(&len), "len {len}");
     // track 2 overdubs, then plays
-    h.cmds.push(Cmd::LoopTrack(1, LoopAction::Cycle)).ok().unwrap();
+    h.cmds
+        .push(Cmd::LoopTrack(1, LoopAction::Cycle))
+        .ok()
+        .unwrap();
     run(&mut c, 640);
     assert_eq!(st(1), LoopState::Overdubbing);
-    h.cmds.push(Cmd::LoopTrack(1, LoopAction::Cycle)).ok().unwrap();
+    h.cmds
+        .push(Cmd::LoopTrack(1, LoopAction::Cycle))
+        .ok()
+        .unwrap();
     run(&mut c, 640);
     assert_eq!(st(1), LoopState::Playing);
     // STOP moves every track, CLEAR on track 1 empties them all
@@ -362,7 +448,8 @@ fn stop_rewinds_a_stopped_loop_and_load_cancels_an_export() {
     assert!(lp.pos > 0, "a stopped loop keeps cycling its position");
     lp.action(LoopAction::Stop);
     assert_eq!(lp.pos, 0);
-    lp.begin_export(vec![0f32; 48000 * 2].into_boxed_slice()).unwrap();
+    lp.begin_export(vec![0f32; 48000 * 2].into_boxed_slice())
+        .unwrap();
     assert!(lp.cancel_export().is_some());
     assert!(lp.pump_export(4096, &[]).is_none());
 }

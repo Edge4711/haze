@@ -27,7 +27,13 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { buffer: 128, rate: 48000, input: None, output: None, channel: None }
+        Config {
+            buffer: 128,
+            rate: 48000,
+            input: None,
+            output: None,
+            channel: None,
+        }
     }
 }
 
@@ -52,7 +58,12 @@ fn card_labels() -> Vec<(u32, String, String)> {
             let (a, b) = l.split_once("]:")?;
             let (num, id) = a.split_once('[')?;
             let num = num.trim().parse().ok()?;
-            let name = b.split_once(" - ").map_or(b, |x| x.1).split_whitespace().collect::<Vec<_>>().join(" ");
+            let name = b
+                .split_once(" - ")
+                .map_or(b, |x| x.1)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             Some((num, id.trim().to_string(), name))
         })
         .collect()
@@ -60,7 +71,10 @@ fn card_labels() -> Vec<(u32, String, String)> {
 
 fn is_mic(label: &str) -> bool {
     let low = label.to_lowercase();
-    low.contains("camera") || low.contains("webcam") || low.contains("mic") || low.contains("hd-audio")
+    low.contains("camera")
+        || low.contains("webcam")
+        || low.contains("mic")
+        || low.contains("hd-audio")
 }
 
 /// One entry per sound card (`sysdefault:CARD=…`, which converts format/rate) plus the
@@ -69,19 +83,31 @@ fn is_mic(label: &str) -> bool {
 pub fn list_devices(input: bool) -> Vec<DeviceInfo> {
     let host = cpal::default_host();
     let labels = card_labels();
-    let devs: Vec<String> = match if input { host.input_devices() } else { host.output_devices() } {
+    let devs: Vec<String> = match if input {
+        host.input_devices()
+    } else {
+        host.output_devices()
+    } {
         Ok(it) => it.filter_map(|d| d.name().ok()).collect(),
         Err(_) => vec![],
     };
     let mut out = vec![];
     if !input && devs.iter().any(|d| d == "default") {
-        out.push(DeviceInfo { id: "default".into(), label: "systemowe (PipeWire)".into(), mic: false, busy: false });
+        out.push(DeviceInfo {
+            id: "default".into(),
+            label: "systemowe (PipeWire)".into(),
+            mic: false,
+            busy: false,
+        });
     }
     // per card: `front:` takes small fixed buffers on USB interfaces, `sysdefault:` often
     // refuses them (EINVAL on set_buffer_size); fall back to it only when there is no front
     let mut cards: Vec<(String, String)> = vec![];
     for d in &devs {
-        let card = d.strip_prefix("front:CARD=").map(|c| c.split(',').next().unwrap_or(c)).or_else(|| d.strip_prefix("sysdefault:CARD="));
+        let card = d
+            .strip_prefix("front:CARD=")
+            .map(|c| c.split(',').next().unwrap_or(c))
+            .or_else(|| d.strip_prefix("sysdefault:CARD="));
         let Some(card) = card else { continue };
         match cards.iter_mut().find(|(c, _)| c == card) {
             Some(e) if d.starts_with("front:") => e.1 = d.clone(),
@@ -91,23 +117,42 @@ pub fn list_devices(input: bool) -> Vec<DeviceInfo> {
     }
     for (card, d) in &cards {
         let card = card.as_str();
-        let label = labels.iter().find(|(_, id, _)| id == card).map_or(card.to_string(), |x| x.2.clone());
+        let label = labels
+            .iter()
+            .find(|(_, id, _)| id == card)
+            .map_or(card.to_string(), |x| x.2.clone());
         let mic = input && is_mic(&label);
-        out.push(DeviceInfo { id: d.clone(), label, mic, busy: false });
+        out.push(DeviceInfo {
+            id: d.clone(),
+            label,
+            mic,
+            busy: false,
+        });
     }
     // cpal lists only devices it can open right now, so a capture card held by someone else
     // (PipeWire recording from it, or haze's own running engine) vanished from the picker.
     // List it anyway from /proc/asound: picking it restarts the engine, which frees ours.
     if input {
         for (num, id, label) in &labels {
-            let has_capture = std::path::Path::new(&format!("/proc/asound/card{num}/pcm0c")).exists();
+            let has_capture =
+                std::path::Path::new(&format!("/proc/asound/card{num}/pcm0c")).exists();
             if has_capture && !cards.iter().any(|(c, _)| c == id) {
-                out.push(DeviceInfo { id: format!("front:CARD={id},DEV=0"), label: label.clone(), mic: is_mic(label), busy: true });
+                out.push(DeviceInfo {
+                    id: format!("front:CARD={id},DEV=0"),
+                    label: label.clone(),
+                    mic: is_mic(label),
+                    busy: true,
+                });
             }
         }
     }
     if input && devs.iter().any(|d| d == "default") {
-        out.push(DeviceInfo { id: "default".into(), label: "systemowe (zwykle mikrofon!)".into(), mic: true, busy: false });
+        out.push(DeviceInfo {
+            id: "default".into(),
+            label: "systemowe (zwykle mikrofon!)".into(),
+            mic: true,
+            busy: false,
+        });
     }
     out
 }
@@ -118,19 +163,38 @@ pub fn list_devices(input: bool) -> Vec<DeviceInfo> {
 #[cfg(not(target_os = "linux"))]
 pub fn list_devices(input: bool) -> Vec<DeviceInfo> {
     let host = cpal::default_host();
-    let devs: Vec<String> = match if input { host.input_devices() } else { host.output_devices() } {
+    let devs: Vec<String> = match if input {
+        host.input_devices()
+    } else {
+        host.output_devices()
+    } {
         Ok(it) => it.filter_map(|d| d.name().ok()).collect(),
         Err(_) => vec![],
     };
     let mut out = vec![];
     if !input {
-        out.push(DeviceInfo { id: "default".into(), label: "systemowe".into(), mic: false, busy: false });
+        out.push(DeviceInfo {
+            id: "default".into(),
+            label: "systemowe".into(),
+            mic: false,
+            busy: false,
+        });
     }
     for d in devs {
-        out.push(DeviceInfo { mic: input && is_mic(&d), label: d.clone(), id: d, busy: false });
+        out.push(DeviceInfo {
+            mic: input && is_mic(&d),
+            label: d.clone(),
+            id: d,
+            busy: false,
+        });
     }
     if input {
-        out.push(DeviceInfo { id: "default".into(), label: "systemowe (zwykle mikrofon!)".into(), mic: true, busy: false });
+        out.push(DeviceInfo {
+            id: "default".into(),
+            label: "systemowe (zwykle mikrofon!)".into(),
+            mic: true,
+            busy: false,
+        });
     }
     out
 }
@@ -139,9 +203,17 @@ fn find_device(host: &cpal::Host, name: &str, input: bool) -> Option<cpal::Devic
     // ALSA has a real PCM called "default"; WASAPI has no such name, only a default endpoint
     #[cfg(not(target_os = "linux"))]
     if name == "default" {
-        return if input { host.default_input_device() } else { host.default_output_device() };
+        return if input {
+            host.default_input_device()
+        } else {
+            host.default_output_device()
+        };
     }
-    let mut it: Box<dyn Iterator<Item = cpal::Device>> = if input { Box::new(host.input_devices().ok()?) } else { Box::new(host.output_devices().ok()?) };
+    let mut it: Box<dyn Iterator<Item = cpal::Device>> = if input {
+        Box::new(host.input_devices().ok()?)
+    } else {
+        Box::new(host.output_devices().ok()?)
+    };
     it.find(|d| d.name().is_ok_and(|n| n == name))
 }
 
@@ -172,7 +244,9 @@ impl Engine {
         let host = cpal::default_host();
         let out_dev = match cfg.output.as_deref() {
             Some(n) => find_device(&host, n, false).ok_or(format!("output {n} not found"))?,
-            None => host.default_output_device().ok_or("no audio output device")?,
+            None => host
+                .default_output_device()
+                .ok_or("no audio output device")?,
         };
         let out_name = out_dev.name().unwrap_or_else(|_| "default".into());
         let rate = cfg.rate;
@@ -205,12 +279,23 @@ impl Engine {
             let mut got = None;
             // CoreAudio calls back once per IO buffer and its threads are real-time, so the
             // capture can run at the engine's own buffer size without the ALSA slack.
-            let first = if cfg!(target_os = "macos") { buffer.clamp(64, 2048) } else { (buffer * 4).clamp(512, 2048) };
-            for size in std::iter::once(first).chain([256, 512, 1024, 2048, 4096].into_iter().filter(|s| *s > first)) {
+            let first = if cfg!(target_os = "macos") {
+                buffer.clamp(64, 2048)
+            } else {
+                (buffer * 4).clamp(512, 2048)
+            };
+            for size in std::iter::once(first).chain(
+                [256, 512, 1024, 2048, 4096]
+                    .into_iter()
+                    .filter(|s| *s > first),
+            ) {
                 let cap = (size as usize * 8).max(8192);
                 let (tx, rx) = rtrb::RingBuffer::<f32>::new(cap);
                 let sc = stream_cfg(sup.channels());
-                let sc = cpal::StreamConfig { buffer_size: cpal::BufferSize::Fixed(size), ..sc };
+                let sc = cpal::StreamConfig {
+                    buffer_size: cpal::BufferSize::Fixed(size),
+                    ..sc
+                };
                 let m = meters.clone();
                 let s = match sup.sample_format() {
                     cpal::SampleFormat::F32 => build_in::<f32>(&dev, &sc, tx, m, cfg.channel),
@@ -225,7 +310,11 @@ impl Engine {
                         // ALSA: period = buffer / 4. WASAPI hands over whole device periods
                         // (~10 ms) up to the buffer size per callback; CoreAudio's IO buffer
                         // frame size is the callback size.
-                        in_period = if cfg!(any(windows, target_os = "macos")) { size } else { size / 4 };
+                        in_period = if cfg!(any(windows, target_os = "macos")) {
+                            size
+                        } else {
+                            size / 4
+                        };
                         break;
                     }
                     Err(e) => last_err = e,
@@ -241,16 +330,51 @@ impl Engine {
         // (input delivers a period at a time, output pulls its own quantum) plus jitter
         let target = (in_period as usize * 2).max(128);
         let sc = stream_cfg(out_ch as u16);
-        let jb = Jitter { ring: ring_rx, target, primed: false, live: in_stream.is_some() };
+        let jb = Jitter {
+            ring: ring_rx,
+            target,
+            primed: false,
+            live: in_stream.is_some(),
+        };
         let out = match out_sup.sample_format() {
-            cpal::SampleFormat::F32 => build_out::<f32>(&out_dev, &sc, chain, jb, out_ch, buffer as usize, meters.clone()),
-            cpal::SampleFormat::I16 => build_out::<i16>(&out_dev, &sc, chain, jb, out_ch, buffer as usize, meters.clone()),
-            cpal::SampleFormat::I32 => build_out::<i32>(&out_dev, &sc, chain, jb, out_ch, buffer as usize, meters.clone()),
+            cpal::SampleFormat::F32 => build_out::<f32>(
+                &out_dev,
+                &sc,
+                chain,
+                jb,
+                out_ch,
+                buffer as usize,
+                meters.clone(),
+            ),
+            cpal::SampleFormat::I16 => build_out::<i16>(
+                &out_dev,
+                &sc,
+                chain,
+                jb,
+                out_ch,
+                buffer as usize,
+                meters.clone(),
+            ),
+            cpal::SampleFormat::I32 => build_out::<i32>(
+                &out_dev,
+                &sc,
+                chain,
+                jb,
+                out_ch,
+                buffer as usize,
+                meters.clone(),
+            ),
             f => return Err(format!("unsupported output format {f:?}")),
         }?;
         out.play().map_err(|e| e.to_string())?;
 
-        let lat_samples = buffer as f32 + if in_stream.is_some() { (in_period as usize + target) as f32 } else { 0.0 } + crate::conv::B as f32;
+        let lat_samples = buffer as f32
+            + if in_stream.is_some() {
+                (in_period as usize + target) as f32
+            } else {
+                0.0
+            }
+            + crate::conv::B as f32;
         Ok(Engine {
             _in: in_stream,
             _out: out,
@@ -311,7 +435,12 @@ fn promote_audio_thread() -> u32 {
     unsafe {
         let param = libc::sched_param { sched_priority: 70 };
         // reset on fork: a child process never inherits real-time scheduling
-        if libc::pthread_setschedparam(libc::pthread_self(), libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK, &param) == 0 {
+        if libc::pthread_setschedparam(
+            libc::pthread_self(),
+            libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK,
+            &param,
+        ) == 0
+        {
             return 1;
         }
         let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
@@ -343,12 +472,19 @@ where
         move |data: &[T], _| {
             if !promoted {
                 promoted = true;
-                meters.rt.fetch_or(promote_audio_thread() << 1, Ordering::Relaxed);
+                meters
+                    .rt
+                    .fetch_or(promote_audio_thread() << 1, Ordering::Relaxed);
             }
             // the guitar may sit on either input: a fixed channel, or follow the one being played
             let c = match fixed {
                 Some(c) => c.min(ch - 1),
-                None => pick.update(data.chunks(ch).map(|f| (f[0].to_sample::<f32>(), f.get(1).map_or(0.0, |x| x.to_sample::<f32>())))),
+                None => pick.update(data.chunks(ch).map(|f| {
+                    (
+                        f[0].to_sample::<f32>(),
+                        f.get(1).map_or(0.0, |x| x.to_sample::<f32>()),
+                    )
+                })),
             };
             meters.in_channel.store(c as u32, Ordering::Relaxed);
             for frame in data.chunks(ch) {
@@ -385,7 +521,15 @@ pub struct ChannelPick {
 
 impl ChannelPick {
     pub fn new(fs: f32) -> Self {
-        ChannelPick { cur: 0, peak: [0.0; 2], blocks: [[f32::MAX; 8]; 2], scores: [[0.0; 8]; 2], slot: 0, count: 0, block_len: (0.5 * fs) as u32 }
+        ChannelPick {
+            cur: 0,
+            peak: [0.0; 2],
+            blocks: [[f32::MAX; 8]; 2],
+            scores: [[0.0; 8]; 2],
+            slot: 0,
+            count: 0,
+            block_len: (0.5 * fs) as u32,
+        }
     }
 
     /// Feed one callback's frames (first two channels); returns the channel to use.
@@ -485,7 +629,9 @@ fn build_out<T: SizedSample + FromSample<f32>>(
         move |data: &mut [T], _| {
             if !promoted {
                 promoted = true;
-                meters.rt.fetch_or(promote_audio_thread(), Ordering::Relaxed);
+                meters
+                    .rt
+                    .fetch_or(promote_audio_thread(), Ordering::Relaxed);
             }
             let t0 = Instant::now();
             let frames = data.len() / ch;

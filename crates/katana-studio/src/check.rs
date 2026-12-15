@@ -18,7 +18,11 @@ use std::process::Command;
 const VIEWS: &[(&str, &[&str], &[(&str, &str)])] = &[
     ("rig", &[], &[("HAZE_FAKE_AMP", "1")]),
     // Check that the disabled Modern model's hint clears the strip at minimum window size.
-    ("rig-model-hint", &["--size", "1280x780", "--hover", "875,470"], &[]),
+    (
+        "rig-model-hint",
+        &["--size", "1280x780", "--hover", "875,470"],
+        &[],
+    ),
     ("rig-eq", &["--tab", "5"], &[]),
     ("rig-delay", &["--tab", "8"], &[]),
     ("library", &[], &[("HAZE_PAGE", "1")]),
@@ -28,16 +32,85 @@ const VIEWS: &[(&str, &[&str], &[(&str, &str)])] = &[
     ("live", &[], &[("HAZE_PAGE", "2"), ("HAZE_LIVE", "2")]),
     ("standalone", &[], &[("HAZE_PC_MODE", "1")]),
     ("rig-katana", &[], &[("HAZE_SKIN", "1")]),
-    ("tuner", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "4"), ("HAZE_FAKE_TUNER", "1")]),
-    ("neck", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "7"), ("HAZE_FAKE_NECK", "1")]),
-    ("neck-position", &["--size", "1280x780"], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "7"), ("HAZE_FAKE_NECK", "1"), ("HAZE_CLICK", "380,592")]),
+    (
+        "tuner",
+        &[],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "4"),
+            ("HAZE_FAKE_TUNER", "1"),
+        ],
+    ),
+    (
+        "neck",
+        &[],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "7"),
+            ("HAZE_FAKE_NECK", "1"),
+        ],
+    ),
+    (
+        "neck-position",
+        &["--size", "1280x780"],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "7"),
+            ("HAZE_FAKE_NECK", "1"),
+            ("HAZE_CLICK", "380,592"),
+        ],
+    ),
     ("pcfx", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "5")]),
-    ("practice", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "6"), ("HAZE_FAKE_PRACTICE", "1")]),
+    (
+        "practice",
+        &[],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "6"),
+            ("HAZE_FAKE_PRACTICE", "1"),
+        ],
+    ),
     ("practice-amp", &[], &[("HAZE_PAGE", "6")]),
-    ("practice-looper", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "6"), ("HAZE_FAKE_PRACTICE", "1"), ("HAZE_PRACTICE_TAB", "1")]),
-    ("practice-trainer", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "6"), ("HAZE_FAKE_PRACTICE", "1"), ("HAZE_PRACTICE_TAB", "2")]),
-    ("practice-mixer", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "6"), ("HAZE_FAKE_PRACTICE", "1"), ("HAZE_PRACTICE_TAB", "3")]),
-    ("practice-sound", &[], &[("HAZE_PC_MODE", "1"), ("HAZE_PAGE", "6"), ("HAZE_FAKE_PRACTICE", "1"), ("HAZE_PRACTICE_TAB", "4")]),
+    (
+        "practice-looper",
+        &[],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "6"),
+            ("HAZE_FAKE_PRACTICE", "1"),
+            ("HAZE_PRACTICE_TAB", "1"),
+        ],
+    ),
+    (
+        "practice-trainer",
+        &[],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "6"),
+            ("HAZE_FAKE_PRACTICE", "1"),
+            ("HAZE_PRACTICE_TAB", "2"),
+        ],
+    ),
+    (
+        "practice-mixer",
+        &[],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "6"),
+            ("HAZE_FAKE_PRACTICE", "1"),
+            ("HAZE_PRACTICE_TAB", "3"),
+        ],
+    ),
+    (
+        "practice-sound",
+        &[],
+        &[
+            ("HAZE_PC_MODE", "1"),
+            ("HAZE_PAGE", "6"),
+            ("HAZE_FAKE_PRACTICE", "1"),
+            ("HAZE_PRACTICE_TAB", "4"),
+        ],
+    ),
     ("ir-library", &[], &[("HAZE_IR_LIB", "1")]),
     ("ir-library-amps", &[], &[("HAZE_IR_LIB", "2")]),
     ("t3k-key", &[], &[("HAZE_T3K_KEY", "1")]),
@@ -64,9 +137,15 @@ pub fn fixture(root: &Path) -> std::io::Result<()> {
     let irs = crate::irlib::dir(root);
     let mut ir = vec![0f32; 2400 * 2];
     ir[0] = 0.9;
-    for n in ["Mesa 4x12 - SM57 Cap", "Mesa 4x12 - R121 Edge", "Mesa 4x12 - Blend", "my room mic"] {
+    for n in [
+        "Mesa 4x12 - SM57 Cap",
+        "Mesa 4x12 - R121 Edge",
+        "Mesa 4x12 - Blend",
+        "my room mic",
+    ] {
         std::fs::create_dir_all(&irs)?;
-        haze_dsp::write_wav(&irs.join(format!("{n}.wav")), 48000, &ir).map_err(std::io::Error::other)?;
+        haze_dsp::write_wav(&irs.join(format!("{n}.wav")), 48000, &ir)
+            .map_err(std::io::Error::other)?;
     }
     let wav = std::fs::read(irs.join("my room mic.wav"))?;
     let c = crate::t3k::Credit {
@@ -78,9 +157,11 @@ pub fn fixture(root: &Path) -> std::io::Result<()> {
         gear: String::new(),
     };
     for n in ["SM57", "MD421", "Room"] {
-        crate::t3k::store(&irs, &format!("JCM800 4x12 V30 - {n}"), &wav, &c).map_err(std::io::Error::other)?;
+        crate::t3k::store(&irs, &format!("JCM800 4x12 V30 - {n}"), &wav, &c)
+            .map_err(std::io::Error::other)?;
     }
-    crate::irlib::toggle_fav(root, &irs.join("Mesa 4x12 - SM57 Cap.wav")).map_err(std::io::Error::other)?;
+    crate::irlib::toggle_fav(root, &irs.join("Mesa 4x12 - SM57 Cap.wav"))
+        .map_err(std::io::Error::other)?;
     // NAM amps: a TONE3000 capture in two sizes (cab included) and a loose file
     let nam = crate::irlib::nam_dir(root);
     let rig = crate::t3k::Credit {
@@ -91,11 +172,18 @@ pub fn fixture(root: &Path) -> std::io::Result<()> {
         url: "https://www.tone3000.com/tones/plexi-2".into(),
         gear: "amp-cab".into(),
     };
-    for (n, ch) in [("Plexi 1968 Full Rig - Crunch (standard)", 16), ("Plexi 1968 Full Rig - Crunch (feather)", 8)] {
+    for (n, ch) in [
+        ("Plexi 1968 Full Rig - Crunch (standard)", 16),
+        ("Plexi 1968 Full Rig - Crunch (feather)", 8),
+    ] {
         let m = haze_dsp::nam::synth_wavenet(ch, 1);
-        crate::t3k::store_kind(&nam, n, m.as_bytes(), &rig, crate::t3k::Kind::Nam).map_err(std::io::Error::other)?;
+        crate::t3k::store_kind(&nam, n, m.as_bytes(), &rig, crate::t3k::Kind::Nam)
+            .map_err(std::io::Error::other)?;
     }
-    std::fs::write(nam.join("my 5150 capture.nam"), haze_dsp::nam::synth_wavenet(4, 2))?;
+    std::fs::write(
+        nam.join("my 5150 capture.nam"),
+        haze_dsp::nam::synth_wavenet(4, 2),
+    )?;
     Ok(())
 }
 
@@ -107,7 +195,10 @@ fn decode(p: &Path) -> Option<(u32, u32, Vec<u8>)> {
     let ch = info.color_type.samples();
     buf.truncate(info.buffer_size());
     // to RGB
-    let rgb = buf.chunks(ch).flat_map(|p| [p[0], p[1.min(ch - 1)], p[2.min(ch - 1)]]).collect();
+    let rgb = buf
+        .chunks(ch)
+        .flat_map(|p| [p[0], p[1.min(ch - 1)], p[2.min(ch - 1)]])
+        .collect();
     Some((info.width, info.height, rgb))
 }
 
@@ -118,7 +209,9 @@ fn half(w: u32, h: u32, rgb: &[u8]) -> (u32, u32, Vec<u8>) {
     for y in 0..h2 {
         for x in 0..w2 {
             for c in 0..3 {
-                let at = |dx: u32, dy: u32| rgb[(((2 * y + dy) * w + 2 * x + dx) * 3 + c) as usize] as u32;
+                let at = |dx: u32, dy: u32| {
+                    rgb[(((2 * y + dy) * w + 2 * x + dx) * 3 + c) as usize] as u32
+                };
                 out.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
             }
         }
@@ -132,12 +225,19 @@ fn encode(p: &Path, w: u32, h: u32, rgb: &[u8]) -> std::io::Result<()> {
     e.set_color(png::ColorType::Rgb);
     e.set_depth(png::BitDepth::Eight);
     e.set_compression(png::Compression::High);
-    e.write_header().map_err(std::io::Error::other)?.write_image_data(rgb).map_err(std::io::Error::other)
+    e.write_header()
+        .map_err(std::io::Error::other)?
+        .write_image_data(rgb)
+        .map_err(std::io::Error::other)
 }
 
 /// Share of pixels where some channel differs by more than `TOL`.
 pub fn bad_share(a: &[u8], b: &[u8]) -> f64 {
-    let bad = a.chunks(3).zip(b.chunks(3)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > TOL)).count();
+    let bad = a
+        .chunks(3)
+        .zip(b.chunks(3))
+        .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > TOL))
+        .count();
     bad as f64 / (a.len() / 3).max(1) as f64
 }
 
@@ -154,13 +254,38 @@ pub fn run(dir: &Path, update: bool) -> bool {
     for (name, args, env) in VIEWS {
         let shot = tmp.join(format!("{name}.png"));
         let mut c = Command::new(&exe);
-        c.arg("--png").arg(&shot).args(*args).env("KATANA_STUDIO_LIBRARY", &lib);
-        for k in ["HAZE_CLICK", "HAZE_FAKE_NECK", "HAZE_FAKE_AMP", "HAZE_PAGE", "HAZE_PICKER", "HAZE_LIVE", "HAZE_PC_MODE", "HAZE_SCALE", "HAZE_ADD", "HAZE_SKIN", "HAZE_FAKE_TUNER", "HAZE_FAKE_PRACTICE", "HAZE_PRACTICE", "HAZE_IR_LIB", "HAZE_T3K_KEY", "HAZE_T3K_CLIENT_ID", "HAZE_PRACTICE_TAB"] {
+        c.arg("--png")
+            .arg(&shot)
+            .args(*args)
+            .env("KATANA_STUDIO_LIBRARY", &lib);
+        for k in [
+            "HAZE_CLICK",
+            "HAZE_FAKE_NECK",
+            "HAZE_FAKE_AMP",
+            "HAZE_PAGE",
+            "HAZE_PICKER",
+            "HAZE_LIVE",
+            "HAZE_PC_MODE",
+            "HAZE_SCALE",
+            "HAZE_ADD",
+            "HAZE_SKIN",
+            "HAZE_FAKE_TUNER",
+            "HAZE_FAKE_PRACTICE",
+            "HAZE_PRACTICE",
+            "HAZE_IR_LIB",
+            "HAZE_T3K_KEY",
+            "HAZE_T3K_CLIENT_ID",
+            "HAZE_PRACTICE_TAB",
+        ] {
             c.env_remove(k);
         }
         c.envs(env.iter().copied());
         let run = c.output();
-        let Some((w, h, rgb)) = run.ok().filter(|o| o.status.success()).and_then(|_| decode(&shot)) else {
+        let Some((w, h, rgb)) = run
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|_| decode(&shot))
+        else {
             println!("FAIL {name}: render failed");
             ok = false;
             continue;
@@ -179,7 +304,10 @@ pub fn run(dir: &Path, update: bool) -> bool {
         }
         match decode(&golden) {
             None => {
-                println!("FAIL {name}: no golden {} (run with --update)", golden.display());
+                println!(
+                    "FAIL {name}: no golden {} (run with --update)",
+                    golden.display()
+                );
                 ok = false;
             }
             Some((gw, gh, _)) if (gw, gh) != (w, h) => {
@@ -189,7 +317,11 @@ pub fn run(dir: &Path, update: bool) -> bool {
             Some((_, _, g)) => {
                 let share = bad_share(&small, &g);
                 let pass = share <= MAX_BAD;
-                println!("{} {name}: {:.3} % pixels differ", if pass { "ok  " } else { "FAIL" }, share * 100.0);
+                println!(
+                    "{} {name}: {:.3} % pixels differ",
+                    if pass { "ok  " } else { "FAIL" },
+                    share * 100.0
+                );
                 if !pass {
                     let diff = tmp.join(format!("{name}-now.png"));
                     let _ = encode(&diff, w, h, &small);

@@ -23,15 +23,23 @@ pub enum Node {
 use Node::*;
 
 pub const PATTERNS: [[Node; 5]; 7] = [
-    [Booster, Amp, Mod, Fx, Delay],  // CHAIN 1
-    [Booster, Mod, Amp, Fx, Delay],  // CHAIN 2-1
-    [Booster, Mod, Fx, Amp, Delay],  // CHAIN 3-1
-    [Booster, Mod, Fx, Delay, Amp],  // CHAIN 4-1
-    [Mod, Booster, Amp, Fx, Delay],  // CHAIN 2-2
-    [Mod, Booster, Fx, Amp, Delay],  // CHAIN 3-2
-    [Mod, Booster, Fx, Delay, Amp],  // CHAIN 4-2
+    [Booster, Amp, Mod, Fx, Delay], // CHAIN 1
+    [Booster, Mod, Amp, Fx, Delay], // CHAIN 2-1
+    [Booster, Mod, Fx, Amp, Delay], // CHAIN 3-1
+    [Booster, Mod, Fx, Delay, Amp], // CHAIN 4-1
+    [Mod, Booster, Amp, Fx, Delay], // CHAIN 2-2
+    [Mod, Booster, Fx, Amp, Delay], // CHAIN 3-2
+    [Mod, Booster, Fx, Delay, Amp], // CHAIN 4-2
 ];
-pub const PATTERN_NAMES: [&str; 7] = ["CHAIN 1", "CHAIN 2-1", "CHAIN 3-1", "CHAIN 4-1", "CHAIN 2-2", "CHAIN 3-2", "CHAIN 4-2"];
+pub const PATTERN_NAMES: [&str; 7] = [
+    "CHAIN 1",
+    "CHAIN 2-1",
+    "CHAIN 3-1",
+    "CHAIN 4-1",
+    "CHAIN 2-2",
+    "CHAIN 3-2",
+    "CHAIN 4-2",
+];
 
 /// Raw routing state as stored in the patch (Patch_2 bytes 0..=3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,10 +55,20 @@ pub struct Routing {
 
 impl Routing {
     pub fn from_bytes(b: &[u8]) -> Routing {
-        Routing { pattern: b[0].min(6), sr_post_rev: b[1] != 0, eq_post: b[2] != 0, pfx_post: b[3] != 0 }
+        Routing {
+            pattern: b[0].min(6),
+            sr_post_rev: b[1] != 0,
+            eq_post: b[2] != 0,
+            pfx_post: b[3] != 0,
+        }
     }
     pub fn to_bytes(self) -> [u8; 4] {
-        [self.pattern, self.sr_post_rev as u8, self.eq_post as u8, self.pfx_post as u8]
+        [
+            self.pattern,
+            self.sr_post_rev as u8,
+            self.eq_post as u8,
+            self.pfx_post as u8,
+        ]
     }
 
     /// Left-to-right signal flow.
@@ -88,13 +106,27 @@ impl Routing {
     /// Derive a routing from an arbitrary order, if the hardware can do it.
     pub fn from_order(order: &[Node]) -> Option<Routing> {
         let pos = |n: Node| order.iter().position(|x| *x == n);
-        let core: Vec<Node> = order.iter().copied().filter(|n| matches!(n, Booster | Mod | Amp | Fx | Delay)).collect();
+        let core: Vec<Node> = order
+            .iter()
+            .copied()
+            .filter(|n| matches!(n, Booster | Mod | Amp | Fx | Delay))
+            .collect();
         let pattern = PATTERNS.iter().position(|p| p[..] == core[..])? as u8;
         let ia = pos(Amp)?;
         let anchors = |n: &Node| matches!(n, Booster | Mod | Fx | Delay | Delay2 | Reverb);
-        let prev = order[..ia].iter().rposition(anchors).map(|i| i as isize).unwrap_or(-1);
-        let next = order[ia + 1..].iter().position(anchors).map(|i| i + ia + 1).unwrap_or(order.len());
-        let first_core = order.iter().position(|n| matches!(n, Booster | Mod | Amp | Fx | Delay))?;
+        let prev = order[..ia]
+            .iter()
+            .rposition(anchors)
+            .map(|i| i as isize)
+            .unwrap_or(-1);
+        let next = order[ia + 1..]
+            .iter()
+            .position(anchors)
+            .map(|i| i + ia + 1)
+            .unwrap_or(order.len());
+        let first_core = order
+            .iter()
+            .position(|n| matches!(n, Booster | Mod | Amp | Fx | Delay))?;
         // DELAY 2 and REVERB never move; they must stay after every core block, in order.
         let (d2, rv) = (pos(Delay2)?, pos(Reverb)?);
         if !(core.iter().all(|n| pos(*n).unwrap() < d2) && d2 < rv) {
@@ -111,10 +143,23 @@ impl Routing {
         };
         let eq_post = near_amp(pos(Eq)?)?;
         let ip = pos(PedalFx)?;
-        let pfx_post = if ip < first_core { false } else { near_amp(ip).filter(|p| *p)? };
+        let pfx_post = if ip < first_core {
+            false
+        } else {
+            near_amp(ip).filter(|p| *p)?
+        };
         let is = pos(SendReturn)?;
-        let sr_post_rev = if is > rv { true } else { !near_amp(is).filter(|p| *p)? };
-        Some(Routing { pattern, sr_post_rev, eq_post, pfx_post })
+        let sr_post_rev = if is > rv {
+            true
+        } else {
+            !near_amp(is).filter(|p| *p)?
+        };
+        Some(Routing {
+            pattern,
+            sr_post_rev,
+            eq_post,
+            pfx_post,
+        })
     }
 
     /// Move node `from` (index in `layout()`) into gap `gap` (0..=len). None = not possible on the amp.
@@ -132,7 +177,9 @@ impl Routing {
     /// For a drag of `from`, which gaps are valid drop targets (and actually change something).
     pub fn valid_gaps(self, from: usize) -> Vec<bool> {
         let len = self.layout().len();
-        (0..=len).map(|g| g != from && g != from + 1 && self.moved(from, g).is_some_and(|r| r != self)).collect()
+        (0..=len)
+            .map(|g| g != from && g != from + 1 && self.moved(from, g).is_some_and(|r| r != self))
+            .collect()
     }
 }
 
@@ -145,7 +192,12 @@ pub struct ChainPreset {
 }
 
 const fn rt(pattern: u8, eq_post: bool, pfx_post: bool, sr_post_rev: bool) -> Routing {
-    Routing { pattern, sr_post_rev, eq_post, pfx_post }
+    Routing {
+        pattern,
+        sr_post_rev,
+        eq_post,
+        pfx_post,
+    }
 }
 
 /// Ready-made orders, all of them patterns the Katana runs natively.
@@ -206,15 +258,28 @@ mod tests {
     fn every_routing_roundtrips() {
         for pattern in 0..7 {
             for bits in 0..8u8 {
-                let r = Routing { pattern, sr_post_rev: bits & 1 != 0, eq_post: bits & 2 != 0, pfx_post: bits & 4 != 0 };
-                assert_eq!(Routing::from_order(&r.layout()), Some(r), "{r:?} {:?}", r.layout());
+                let r = Routing {
+                    pattern,
+                    sr_post_rev: bits & 1 != 0,
+                    eq_post: bits & 2 != 0,
+                    pfx_post: bits & 4 != 0,
+                };
+                assert_eq!(
+                    Routing::from_order(&r.layout()),
+                    Some(r),
+                    "{r:?} {:?}",
+                    r.layout()
+                );
             }
         }
     }
 
     #[test]
     fn drag_booster_after_mod_switches_pattern() {
-        let r = Routing { pattern: 1, ..Default::default() }; // B M A F D
+        let r = Routing {
+            pattern: 1,
+            ..Default::default()
+        }; // B M A F D
         let l = r.layout();
         let b = l.iter().position(|n| *n == Booster).unwrap();
         let m = l.iter().position(|n| *n == Mod).unwrap();
@@ -224,7 +289,10 @@ mod tests {
 
     #[test]
     fn impossible_orders_rejected() {
-        let r = Routing { pattern: 1, ..Default::default() };
+        let r = Routing {
+            pattern: 1,
+            ..Default::default()
+        };
         let l = r.layout();
         let b = l.iter().position(|n| *n == Booster).unwrap();
         // booster after reverb: not a hardware pattern
@@ -236,7 +304,10 @@ mod tests {
 
     #[test]
     fn eq_moves_across_amp() {
-        let r = Routing { pattern: 1, ..Default::default() };
+        let r = Routing {
+            pattern: 1,
+            ..Default::default()
+        };
         let l = r.layout();
         let e = l.iter().position(|n| *n == Eq).unwrap();
         let a = l.iter().position(|n| *n == Amp).unwrap();

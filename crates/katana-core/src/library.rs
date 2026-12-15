@@ -84,7 +84,10 @@ pub struct Library {
 }
 
 pub fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn hex(b: &[u8]) -> String {
@@ -92,7 +95,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).filter_map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()).collect()
+    (0..s.len() / 2)
+        .filter_map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok())
+        .collect()
 }
 
 fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -103,13 +108,20 @@ fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
 
 fn new_id(seed: u64) -> String {
     // time-ordered, collision-safe enough for a personal library
-    let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) as u64;
+    let t = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0) as u64;
     format!("{:010x}{:06x}", t >> 20, (seed ^ t) & 0xff_ffff)
 }
 
 impl Tone {
     fn sync_blocks(&mut self) {
-        self.blocks = self.patch.iter_blocks().map(|(k, b)| (k.to_string(), hex(b))).collect();
+        self.blocks = self
+            .patch
+            .iter_blocks()
+            .map(|(k, b)| (k.to_string(), hex(b)))
+            .collect();
     }
     fn load_patch(&mut self) {
         let mut p = Patch::new(self.model);
@@ -153,7 +165,12 @@ impl Library {
         for d in ["tones", "setlists", "trash"] {
             fs::create_dir_all(root.join(d))?;
         }
-        let mut lib = Library { root, tones: vec![], setlists: vec![], by_hash: HashMap::new() };
+        let mut lib = Library {
+            root,
+            tones: vec![],
+            setlists: vec![],
+            by_hash: HashMap::new(),
+        };
         for e in fs::read_dir(lib.root.join("tones"))?.flatten() {
             if e.path().extension().is_some_and(|x| x == "json") {
                 if let Ok(mut t) = serde_json::from_slice::<Tone>(&fs::read(e.path())?) {
@@ -169,14 +186,21 @@ impl Library {
                 }
             }
         }
-        lib.tones.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        lib.setlists.sort_by_key(|s| (s.kind == SetlistKind::Backup, s.created));
+        lib.tones
+            .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        lib.setlists
+            .sort_by_key(|s| (s.kind == SetlistKind::Backup, s.created));
         lib.reindex();
         Ok(lib)
     }
 
     fn reindex(&mut self) {
-        self.by_hash = self.tones.iter().enumerate().map(|(i, t)| (t.patch.content_hash(), i)).collect();
+        self.by_hash = self
+            .tones
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.patch.content_hash(), i))
+            .collect();
     }
 
     pub fn root(&self) -> &Path {
@@ -196,15 +220,26 @@ impl Library {
     }
 
     fn write_tone(&self, t: &Tone) -> io::Result<()> {
-        atomic_write(&self.root.join("tones").join(format!("{}.json", t.id)), &serde_json::to_vec_pretty(t)?)
+        atomic_write(
+            &self.root.join("tones").join(format!("{}.json", t.id)),
+            &serde_json::to_vec_pretty(t)?,
+        )
     }
 
     fn write_setlist(&self, s: &Setlist) -> io::Result<()> {
-        atomic_write(&self.root.join("setlists").join(format!("{}.json", s.id)), &serde_json::to_vec_pretty(s)?)
+        atomic_write(
+            &self.root.join("setlists").join(format!("{}.json", s.id)),
+            &serde_json::to_vec_pretty(s)?,
+        )
     }
 
     /// Add a patch; returns (tone id, was_new). Identical content returns the existing tone.
-    pub fn add_patch(&mut self, patch: Patch, origin: &str, memo: &str) -> io::Result<(String, bool)> {
+    pub fn add_patch(
+        &mut self,
+        patch: Patch,
+        origin: &str,
+        memo: &str,
+    ) -> io::Result<(String, bool)> {
         if let Some(t) = self.find_by_content(&patch) {
             return Ok((t.id.clone(), false));
         }
@@ -225,14 +260,17 @@ impl Library {
         t.sync_blocks();
         self.write_tone(&t)?;
         let id = t.id.clone();
-        self.by_hash.insert(t.patch.content_hash(), self.tones.len());
+        self.by_hash
+            .insert(t.patch.content_hash(), self.tones.len());
         self.tones.push(t);
         Ok((id, true))
     }
 
     /// Persist changes to a tone (patch, name, favorite, tags…).
     pub fn update_tone(&mut self, id: &str, f: impl FnOnce(&mut Tone)) -> io::Result<()> {
-        let Some(t) = self.tone_mut(id) else { return Err(io::Error::new(io::ErrorKind::NotFound, id.to_string())) };
+        let Some(t) = self.tone_mut(id) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, id.to_string()));
+        };
         f(t);
         if t.patch.name() != t.name {
             let n = t.name.clone();
@@ -249,7 +287,9 @@ impl Library {
 
     /// Set a tone's modified time and persist it (fixtures that must not depend on the clock).
     pub fn set_modified(&mut self, id: &str, ts: u64) -> io::Result<()> {
-        let Some(t) = self.tone_mut(id) else { return Err(io::Error::new(io::ErrorKind::NotFound, id.to_string())) };
+        let Some(t) = self.tone_mut(id) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, id.to_string()));
+        };
         t.modified = ts;
         let t = t.clone();
         self.write_tone(&t)
@@ -263,7 +303,9 @@ impl Library {
     /// Like `trash_tone`, but returns what `restore_tone` needs to put everything back
     /// (the tone, and its position in every setlist that held it).
     pub fn trash_tone_undoable(&mut self, id: &str) -> io::Result<Trashed> {
-        let Some(tone) = self.tone(id).cloned() else { return Err(io::Error::new(io::ErrorKind::NotFound, id.to_string())) };
+        let Some(tone) = self.tone(id).cloned() else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, id.to_string()));
+        };
         let from = self.root.join("tones").join(format!("{id}.json"));
         let to = self.root.join("trash").join(format!("{id}.json"));
         if from.exists() {
@@ -297,7 +339,8 @@ impl Library {
             self.write_tone(&t.tone)?;
         }
         self.tones.push(t.tone);
-        self.tones.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.tones
+            .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         for (sid, pos) in t.in_sets {
             if let Some(s) = self.setlists.iter_mut().find(|s| s.id == sid) {
                 let at = pos.min(s.tones.len());
@@ -310,8 +353,19 @@ impl Library {
         Ok(())
     }
 
-    pub fn add_setlist(&mut self, name: &str, kind: SetlistKind, tones: Vec<String>) -> io::Result<String> {
-        let s = Setlist { id: new_id(tones.len() as u64), name: name.to_string(), kind, created: now(), tones };
+    pub fn add_setlist(
+        &mut self,
+        name: &str,
+        kind: SetlistKind,
+        tones: Vec<String>,
+    ) -> io::Result<String> {
+        let s = Setlist {
+            id: new_id(tones.len() as u64),
+            name: name.to_string(),
+            kind,
+            created: now(),
+            tones,
+        };
         self.write_setlist(&s)?;
         let id = s.id.clone();
         self.setlists.push(s);
@@ -319,13 +373,20 @@ impl Library {
     }
 
     pub fn update_setlist(&mut self, id: &str, f: impl FnOnce(&mut Setlist)) -> io::Result<()> {
-        let Some(s) = self.setlists.iter_mut().find(|s| s.id == id) else { return Ok(()) };
+        let Some(s) = self.setlists.iter_mut().find(|s| s.id == id) else {
+            return Ok(());
+        };
         f(s);
         let s = s.clone();
         self.write_setlist(&s)
     }
 
-    pub fn import_liveset(&mut self, ls: LiveSet, origin: &str, rep: &mut ImportReport) -> io::Result<()> {
+    pub fn import_liveset(
+        &mut self,
+        ls: LiveSet,
+        origin: &str,
+        rep: &mut ImportReport,
+    ) -> io::Result<()> {
         if ls.patches.is_empty() {
             rep.skipped_setlists += 1;
             return Ok(());
@@ -342,7 +403,11 @@ impl Library {
             ids.push(id);
         }
         // re-import of the same liveset is idempotent
-        if !self.setlists.iter().any(|s| s.name == ls.name && s.tones == ids) {
+        if !self
+            .setlists
+            .iter()
+            .any(|s| s.name == ls.name && s.tones == ids)
+        {
             self.add_setlist(&ls.name, SetlistKind::Setlist, ids)?;
             rep.setlists += 1;
         }
@@ -359,13 +424,20 @@ impl Library {
             .unwrap_or_default();
         order.reverse(); // ID_LIST is newest-first; import oldest first so setlist order matches BTS
         if order.is_empty() {
-            order = fs::read_dir(dir)?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            order = fs::read_dir(dir)?
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
             order.sort();
         }
         let mut rep = ImportReport::default();
         for f in order {
-            let Ok(text) = fs::read_to_string(dir.join(&f)) else { continue };
-            let Ok(ls) = crate::tsl::parse(&text) else { continue };
+            let Ok(text) = fs::read_to_string(dir.join(&f)) else {
+                continue;
+            };
+            let Ok(ls) = crate::tsl::parse(&text) else {
+                continue;
+            };
             let origin = format!("BTS · {}", ls.name);
             self.import_liveset(ls, &origin, &mut rep)?;
         }
@@ -374,7 +446,8 @@ impl Library {
 
     pub fn import_tsl_file(&mut self, path: &Path) -> io::Result<ImportReport> {
         let text = fs::read_to_string(path)?;
-        let ls = crate::tsl::parse(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let ls =
+            crate::tsl::parse(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         let mut rep = ImportReport::default();
         let origin = format!("TSL · {}", ls.name);
         self.import_liveset(ls, &origin, &mut rep)?;
@@ -382,7 +455,11 @@ impl Library {
     }
 
     pub fn export_tsl(&self, name: &str, ids: &[String], path: &Path) -> io::Result<()> {
-        let ts: Vec<_> = ids.iter().filter_map(|i| self.tone(i)).map(|t| (&t.patch, t.memo.as_str())).collect();
+        let ts: Vec<_> = ids
+            .iter()
+            .filter_map(|i| self.tone(i))
+            .map(|t| (&t.patch, t.memo.as_str()))
+            .collect();
         if ts.windows(2).any(|w| w[0].0.model() != w[1].0.model()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -430,17 +507,25 @@ mod tests {
             p.set_name(n);
             ids.push(lib.add_patch(p, "t", "").unwrap().0);
         }
-        let sl = lib.add_setlist("Gig", SetlistKind::Setlist, ids.clone()).unwrap();
+        let sl = lib
+            .add_setlist("Gig", SetlistKind::Setlist, ids.clone())
+            .unwrap();
         let gone = lib.trash_tone_undoable(&ids[1]).unwrap();
         assert!(lib.tone(&ids[1]).is_none());
-        assert_eq!(lib.setlists.iter().find(|s| s.id == sl).unwrap().tones, vec![ids[0].clone(), ids[2].clone()]);
+        assert_eq!(
+            lib.setlists.iter().find(|s| s.id == sl).unwrap().tones,
+            vec![ids[0].clone(), ids[2].clone()]
+        );
         lib.restore_tone(gone).unwrap();
         assert!(lib.tone(&ids[1]).is_some());
         assert_eq!(lib.setlists.iter().find(|s| s.id == sl).unwrap().tones, ids);
         // survives a reopen: file is back in tones/, setlist rewritten
         let lib2 = Library::open(&dir).unwrap();
         assert!(lib2.tone(&ids[1]).is_some());
-        assert_eq!(lib2.setlists.iter().find(|s| s.id == sl).unwrap().tones, ids);
+        assert_eq!(
+            lib2.setlists.iter().find(|s| s.id == sl).unwrap().tones,
+            ids
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

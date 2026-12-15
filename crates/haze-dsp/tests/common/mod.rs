@@ -24,7 +24,9 @@ pub fn rms(x: &[f32]) -> f64 {
 }
 
 pub fn sine(f: f32, amp: f32, n: usize) -> Vec<f32> {
-    (0..n).map(|i| amp * (std::f64::consts::TAU * f as f64 * i as f64 / FS as f64).sin() as f32).collect()
+    (0..n)
+        .map(|i| amp * (std::f64::consts::TAU * f as f64 * i as f64 / FS as f64).sin() as f32)
+        .collect()
 }
 
 pub fn noise(n: usize, amp: f32, seed: u32) -> Vec<f32> {
@@ -109,7 +111,11 @@ pub fn thd_db(x: &[f32], f0: f32) -> f64 {
         p[c.saturating_sub(6)..(c + 7).min(p.len())].iter().sum()
     };
     let fund = band(f0 as f64);
-    let harm: f64 = (2..=10).map(|h| h as f64 * f0 as f64).filter(|f| *f < 20000.0).map(band).sum();
+    let harm: f64 = (2..=10)
+        .map(|h| h as f64 * f0 as f64)
+        .filter(|f| *f < 20000.0)
+        .map(band)
+        .sum();
     pdb(harm / fund)
 }
 
@@ -169,7 +175,11 @@ pub fn chain(p: &Arc<Params>) -> Chain {
 pub fn run(c: &mut Chain, input: &[f32], mut before: impl FnMut(usize)) -> (Vec<f32>, Vec<f32>) {
     let mut l = vec![0f32; input.len()];
     let mut r = vec![0f32; input.len()];
-    for (b, (i, (ol, or))) in input.chunks(BLOCK).zip(l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK))).enumerate() {
+    for (b, (i, (ol, or))) in input
+        .chunks(BLOCK)
+        .zip(l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)))
+        .enumerate()
+    {
         before(b);
         c.process(i, ol, or);
     }
@@ -227,7 +237,11 @@ pub fn toggle_case(name: &str, setup: &dyn Fn(&Params), flag: P) -> (f64, f64) {
     toggle_with(name, setup, &|p, on| p.set(flag, on as i32 as f32))
 }
 
-pub fn toggle_with(name: &str, setup: &dyn Fn(&Params), flip: &dyn Fn(&Params, bool)) -> (f64, f64) {
+pub fn toggle_with(
+    name: &str,
+    setup: &dyn Fn(&Params),
+    flip: &dyn Fn(&Params, bool),
+) -> (f64, f64) {
     let p = clean_params();
     setup(&p);
     flip(&p, false);
@@ -245,9 +259,16 @@ pub fn toggle_with(name: &str, setup: &dyn Fn(&Params), flip: &dyn Fn(&Params, b
     let hp = highpass(&l, 4000.0);
     let pk = peak(&l);
     // (burst, steady) re the signal peak
-    let m = |t: usize| (db(peak(&hp[t - 64..t + 1200]) / pk), db(peak(&hp[t - 14400..t - 2400]).max(peak(&hp[t + 7200..t + 19200])) / pk));
+    let m = |t: usize| {
+        (
+            db(peak(&hp[t - 64..t + 1200]) / pk),
+            db(peak(&hp[t - 14400..t - 2400]).max(peak(&hp[t + 7200..t + 19200])) / pk),
+        )
+    };
     let (on, off) = (m(on_at * BLOCK), m(off_at * BLOCK));
-    println!("{name:<22} on {:6.1} (steady {:6.1})   off {:6.1} (steady {:6.1})", on.0, on.1, off.0, off.1);
+    println!(
+        "{name:<22} on {:6.1} (steady {:6.1})   off {:6.1} (steady {:6.1})",
+        on.0, on.1, off.0, off.1
+    );
     (on.0, off.0)
 }
-

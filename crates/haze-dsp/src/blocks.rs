@@ -98,13 +98,21 @@ impl Gate {
             return 0.0;
         }
         self.cur_min = self.cur_min.min(self.env);
-        self.peak = if self.env > self.peak { self.env } else { self.peak - self.peak * self.peak_rel };
+        self.peak = if self.env > self.peak {
+            self.env
+        } else {
+            self.peak - self.peak * self.peak_rel
+        };
         self.count += 1;
         if self.count >= self.block_len {
             self.mins[self.slot] = self.cur_min;
             self.slot = (self.slot + 1) % FLOOR_BLOCKS;
             let m = self.mins.iter().fold(f32::MAX, |a, m| a.min(*m));
-            self.floor = if self.floor == f32::MAX { m } else { m.min(self.floor * FLOOR_RISE) };
+            self.floor = if self.floor == f32::MAX {
+                m
+            } else {
+                m.min(self.floor * FLOOR_RISE)
+            };
             self.cur_min = f32::MAX;
             self.count = 0;
         }
@@ -199,7 +207,11 @@ impl Notch64 {
 
 impl HumFilter {
     pub fn new(fs: f32) -> Self {
-        HumFilter { fs, hz: 0.0, notch: [Notch64::default(); 5] }
+        HumFilter {
+            fs,
+            hz: 0.0,
+            notch: [Notch64::default(); 5],
+        }
     }
 
     /// `hz`: mains frequency (50 / 60), 0 = bypass. Coefficients rebuild only on change.
@@ -297,12 +309,24 @@ impl Trim {
         self.blk_n += 1;
         if self.blk_n >= self.blk {
             let rms = (self.blk_sum / self.blk_n as f32).sqrt();
-            self.floor = if self.floor == f32::MAX { rms } else { rms.min(self.floor * self.floor_rise) };
+            self.floor = if self.floor == f32::MAX {
+                rms
+            } else {
+                rms.min(self.floor * self.floor_rise)
+            };
             self.blk_n = 0;
             self.blk_sum = 0.0;
         }
-        let max = if self.floor == f32::MAX { 1.0 } else { (TRIM_NOISE / self.floor.max(1e-7)).clamp(1.0, TRIM_MAX) };
-        let want = if self.peak > TRIM_FLOOR { (TRIM_TARGET / self.peak).clamp(1.0, max) } else { self.gain.min(max) };
+        let max = if self.floor == f32::MAX {
+            1.0
+        } else {
+            (TRIM_NOISE / self.floor.max(1e-7)).clamp(1.0, TRIM_MAX)
+        };
+        let want = if self.peak > TRIM_FLOOR {
+            (TRIM_TARGET / self.peak).clamp(1.0, max)
+        } else {
+            self.gain.min(max)
+        };
         // rises over seconds, falls in 50 ms when a harder note arrives
         let k = if want > self.gain { self.up } else { self.down };
         self.gain += (want - self.gain) * k;
@@ -312,7 +336,17 @@ impl Trim {
 
 // ------------------------------------------------------------------ drive pedals
 
-pub const DRIVE_MODELS: [&str; 9] = ["T-Scream", "Klon", "Blues Driver", "RAT", "Muff", "Metal Zone", "Clean boost", "Mid boost", "Treble boost"];
+pub const DRIVE_MODELS: [&str; 9] = [
+    "T-Scream",
+    "Klon",
+    "Blues Driver",
+    "RAT",
+    "Muff",
+    "Metal Zone",
+    "Clean boost",
+    "Mid boost",
+    "Treble boost",
+];
 
 /// Overdrive / distortion / fuzz: pre-emphasis, 4x oversampled waveshaper, tone, level.
 pub struct Drive {
@@ -452,14 +486,32 @@ impl Drive {
             // asymmetric soft clip
             2 => a0.process(
                 u,
-                |u| if u > 0.0 { u.tanh() } else { (u * 0.8).tanh() * 1.1 },
-                |u| if u > 0.0 { lncosh(u) } else { lncosh(u * 0.8) * (1.1 / 0.8) },
+                |u| {
+                    if u > 0.0 {
+                        u.tanh()
+                    } else {
+                        (u * 0.8).tanh() * 1.1
+                    }
+                },
+                |u| {
+                    if u > 0.0 {
+                        lncosh(u)
+                    } else {
+                        lncosh(u * 0.8) * (1.1 / 0.8)
+                    }
+                },
             ),
             // op-amp into hard silicon clip
             3 => a0.process(
                 u,
                 |u| u.clamp(-0.7, 0.7) * 1.3,
-                |u| 1.3 * if u.abs() <= 0.7 { 0.5 * u * u } else { 0.7 * u.abs() - 0.245 },
+                |u| {
+                    1.3 * if u.abs() <= 0.7 {
+                        0.5 * u * u
+                    } else {
+                        0.7 * u.abs() - 0.245
+                    }
+                },
             ),
             // two cascaded fuzz stages
             4 => {
@@ -467,7 +519,11 @@ impl Drive {
                 a1.process(v, f64::tanh, lncosh)
             }
             // op-amp boost: clean until the rails, ±3
-            6..=8 => a0.process(u, |u| (u * 0.33).tanh() * 3.0, |u| lncosh(u * 0.33) * (3.0 / 0.33)),
+            6..=8 => a0.process(
+                u,
+                |u| (u * 0.33).tanh() * 3.0,
+                |u| lncosh(u * 0.33) * (3.0 / 0.33),
+            ),
             _ => a0.process(
                 u,
                 |u| (u * 1.5).clamp(-1.0, 1.0).tanh() * 1.2,
@@ -482,7 +538,11 @@ impl Drive {
             ),
         });
         let y = self.post2.tick(self.post.tick(y));
-        let y = if model == 1 { y * 0.7 + x * (1.0 - amt) * 1.2 } else { y };
+        let y = if model == 1 {
+            y * 0.7 + x * (1.0 - amt) * 1.2
+        } else {
+            y
+        };
         // per-model trim: at drive / level noon every overdrive / distortion comes out ~10 dB
         // over its input (K-weighted, DI riff; they spread from +4 to +16 dB). The boosts keep
         // their own gain: their DRIVE knob is the boost
@@ -494,7 +554,15 @@ impl Drive {
 
 // ------------------------------------------------------------------ amp
 
-pub const VOICINGS: [&str; 7] = ["Acoustic", "Clean", "Pushed", "Crunch", "Lead", "Brown", "Modern Metal"];
+pub const VOICINGS: [&str; 7] = [
+    "Acoustic",
+    "Clean",
+    "Pushed",
+    "Crunch",
+    "Lead",
+    "Brown",
+    "Modern Metal",
+];
 
 /// Preamp (1–2 oversampled triode-like stages), the voicing's passive TMB tone stack
 /// (Fender / Bassman / Marshall / modern, see `tonestack`), power amp with sag compression,
@@ -579,7 +647,11 @@ impl Amp {
     #[allow(clippy::too_many_arguments)]
     fn configure(&mut self, v: i32, bass: f32, mid: f32, treble: f32, pres: f32, res: f32) {
         let key = [v as f32, bass, mid, treble, pres, res, 0.0];
-        if key.iter().zip(self.key.iter()).all(|(a, b)| (a - b).abs() < 1e-3) {
+        if key
+            .iter()
+            .zip(self.key.iter())
+            .all(|(a, b)| (a - b).abs() < 1e-3)
+        {
             return;
         }
         self.key = key;
@@ -595,7 +667,8 @@ impl Amp {
         };
         self.hp_in.highpass(hp, 0.707, fs);
         self.voice.peak(vf, vq, vdb, fs);
-        self.inter.lowpass(if v >= 4 { 6500.0 } else { 9000.0 }, 0.707, fs);
+        self.inter
+            .lowpass(if v >= 4 { 6500.0 } else { 9000.0 }, 0.707, fs);
         let mid_f = if v >= 5 { 650.0 } else { 500.0 };
         self.bass.low_shelf(120.0, (bass - 0.5) * 24.0, fs);
         self.mid.peak(mid_f, 0.7, (mid - 0.5) * 20.0, fs);
@@ -607,7 +680,11 @@ impl Amp {
                 let mut noon = ToneStack::default();
                 noon.design(&parts, 0.5, 0.5, 0.5, fs);
                 let bands = [110.0, 250.0, 500.0, 1000.0, 2000.0, 3500.0];
-                let mean_db = bands.iter().map(|&f| 20.0 * noon.gain_at(f, fs).log10()).sum::<f64>() / bands.len() as f64;
+                let mean_db = bands
+                    .iter()
+                    .map(|&f| 20.0 * noon.gain_at(f, fs).log10())
+                    .sum::<f64>()
+                    / bands.len() as f64;
                 self.makeup = 10f64.powf(-mean_db / 20.0);
                 self.stack_v = v;
                 self.stack.reset();
@@ -621,7 +698,19 @@ impl Amp {
 
     #[allow(clippy::too_many_arguments)]
     #[inline]
-    pub fn tick(&mut self, x: f32, v: i32, gain: f32, bass: f32, mid: f32, treble: f32, pres: f32, res: f32, master: f32, sag: f32) -> f32 {
+    pub fn tick(
+        &mut self,
+        x: f32,
+        v: i32,
+        gain: f32,
+        bass: f32,
+        mid: f32,
+        treble: f32,
+        pres: f32,
+        res: f32,
+        master: f32,
+        sag: f32,
+    ) -> f32 {
         // tone knobs arrive smoothed per sample: redesign every 16 samples while they move (the
         // tone stack fit costs a few µs), a voicing change at once
         self.cfg_n = self.cfg_n.wrapping_add(1);
@@ -644,18 +733,32 @@ impl Amp {
         let (b1, b2): (f64, f64) = (bias, bias * 0.5);
         let (t1, t2) = (b1.tanh(), b2.tanh());
         let [a1, a2, a3] = &mut self.adaa;
-        let mut y = self.os1.process(u, |s| a1.process(s, |s| (s + b1).tanh() - t1, |s| lncosh(s + b1) - t1 * s));
+        let mut y = self.os1.process(u, |s| {
+            a1.process(s, |s| (s + b1).tanh() - t1, |s| lncosh(s + b1) - t1 * s)
+        });
         if two_stage {
             let s2 = self.inter.tick(y) * db(6.0 + gain * 14.0);
-            y = self.os2.process(s2, |s| a2.process(s, |s| (s * 1.2 + b2).tanh() - t2, |s| lncosh(s * 1.2 + b2) / 1.2 - t2 * s));
+            y = self.os2.process(s2, |s| {
+                a2.process(
+                    s,
+                    |s| (s * 1.2 + b2).tanh() - t2,
+                    |s| lncosh(s * 1.2 + b2) / 1.2 - t2 * s,
+                )
+            });
         }
         // tone stack
-        y = if v == 0 { self.treble.tick(self.mid.tick(self.bass.tick(y))) } else { self.stack.tick(y) };
+        y = if v == 0 {
+            self.treble.tick(self.mid.tick(self.bass.tick(y)))
+        } else {
+            self.stack.tick(y)
+        };
         // power amp with supply sag
         self.sag_env += (y.abs() - self.sag_env) * self.sag_k;
         let sag_gain = 1.0 / (1.0 + sag * self.sag_env * 3.0);
         let p = y * db(-6.0 + master * 22.0) * sag_gain;
-        let p = self.os3.process(p * 0.9, |s| a3.process(s, f64::tanh, lncosh));
+        let p = self
+            .os3
+            .process(p * 0.9, |s| a3.process(s, f64::tanh, lncosh));
         let p = self.resonance.tick(self.presence.tick(p));
         // clean voicings stay linear (and levelled) and come out quieter than saturated ones
         // at the same knob settings; even them out on the DI riff at typical starter knobs,
@@ -676,7 +779,12 @@ impl Amp {
             return x;
         }
         let a = x.abs();
-        self.lev_env += (a - self.lev_env) * if a > self.lev_env { self.lev_a } else { self.lev_r };
+        self.lev_env += (a - self.lev_env)
+            * if a > self.lev_env {
+                self.lev_a
+            } else {
+                self.lev_r
+            };
         self.lev_env = flush(self.lev_env);
         if self.lev_n % 8 == 0 {
             let over = 20.0 * (self.lev_env + 1e-9).log10() - LEV_T;
@@ -761,7 +869,11 @@ impl Modulation {
         let sr = ((self.phase + 0.25) * TAU).sin();
         match ty {
             0 | 1 => {
-                let (base, span, fbk) = if ty == 0 { (0.012, 0.006, 0.0) } else { (0.0015, 0.0035, 0.55) };
+                let (base, span, fbk) = if ty == 0 {
+                    (0.012, 0.006, 0.0)
+                } else {
+                    (0.0015, 0.0035, 0.55)
+                };
                 self.dl.push(x + self.fb * fbk);
                 let dlf = (base + span * depth * (0.5 + 0.5 * sl)) * fs;
                 let drf = (base + span * depth * (0.5 + 0.5 * sr)) * fs;
@@ -795,7 +907,10 @@ impl Modulation {
                 self.ph_fb_r = flush(r);
                 // equal parts at 0.5: the notches cancel fully (dry 0.75 left them at −12 dB)
                 let n = 1.0 / ((1.0 - mix) * (1.0 - mix) + mix * mix).sqrt();
-                ((x * (1.0 - mix) + l * mix) * n, (x * (1.0 - mix) + r * mix) * n)
+                (
+                    (x * (1.0 - mix) + l * mix) * n,
+                    (x * (1.0 - mix) + r * mix) * n,
+                )
             }
             3 => {
                 // gain swings 1 − depth .. 1; scaled back to the dry signal's power
@@ -831,7 +946,12 @@ pub struct Limiter {
 
 impl Limiter {
     pub fn new(fs: f32) -> Self {
-        Limiter { hold: 0, hold_samples: (0.012 * fs) as usize, gain: 1.0, rel: 1.0 - (-1.0 / (0.08 * fs)).exp() }
+        Limiter {
+            hold: 0,
+            hold_samples: (0.012 * fs) as usize,
+            gain: 1.0,
+            rel: 1.0 - (-1.0 / (0.08 * fs)).exp(),
+        }
     }
     #[inline]
     pub fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {

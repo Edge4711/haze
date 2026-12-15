@@ -22,10 +22,18 @@ fn cabs_follow_their_speaker_curves() {
         let at = |hz: f32| response_db(&ir, hz) - response_db(&ir, 1000.0);
         let want = |hz: f32| cab_target_db(k, hz) - cab_target_db(k, 1000.0);
         let mut worst = 0f32;
-        for hz in [80.0, 100.0, 150.0, 250.0, 400.0, 700.0, 1500.0, 2200.0, 2800.0, 3500.0, 4500.0, 6000.0, 8000.0] {
+        for hz in [
+            80.0, 100.0, 150.0, 250.0, 400.0, 700.0, 1500.0, 2200.0, 2800.0, 3500.0, 4500.0,
+            6000.0, 8000.0,
+        ] {
             let e = (at(hz) - want(hz)).abs();
             worst = worst.max(e);
-            assert!(e < 1.5, "{name} @ {hz} Hz: IR {:.1} dB, target {:.1} dB", at(hz), want(hz));
+            assert!(
+                e < 1.5,
+                "{name} @ {hz} Hz: IR {:.1} dB, target {:.1} dB",
+                at(hz),
+                want(hz)
+            );
         }
         eprintln!("{name}: worst {worst:.2} dB from the curve");
     }
@@ -37,9 +45,15 @@ fn cabs_have_a_tight_attack() {
         let ir = builtin_cab(k, FS);
         let total: f32 = ir.iter().map(|x| x * x).sum();
         let early: f32 = ir[..(0.005 * FS) as usize].iter().map(|x| x * x).sum();
-        eprintln!("{name}: {:.1} % of the energy in the first 5 ms", early / total * 100.0);
+        eprintln!(
+            "{name}: {:.1} % of the energy in the first 5 ms",
+            early / total * 100.0
+        );
         assert!(early / total > 0.9, "{name}: smeared attack");
-        let peak = ir.iter().position(|x| x.abs() == ir.iter().fold(0f32, |m, v| m.max(v.abs()))).unwrap();
+        let peak = ir
+            .iter()
+            .position(|x| x.abs() == ir.iter().fold(0f32, |m, v| m.max(v.abs())))
+            .unwrap();
         assert!(peak < 48, "{name}: peak at sample {peak}");
     }
 }
@@ -49,7 +63,10 @@ fn fizz_is_cut() {
     // amp-sim fizz lives at 6–10 kHz: a guitar cab is ≥ 25 dB down there from its presence peak
     for (k, name) in CABS.iter().enumerate() {
         let ir = builtin_cab(k, FS);
-        let presence = [2000.0, 2500.0, 3000.0, 3500.0].map(|f| response_db(&ir, f)).into_iter().fold(f32::MIN, f32::max);
+        let presence = [2000.0, 2500.0, 3000.0, 3500.0]
+            .map(|f| response_db(&ir, f))
+            .into_iter()
+            .fold(f32::MIN, f32::max);
         assert!(presence - response_db(&ir, 9000.0) > 25.0, "{name}");
     }
 }

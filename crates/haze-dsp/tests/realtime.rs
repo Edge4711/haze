@@ -75,12 +75,21 @@ fn everything_on(p: &Params) {
         p.set_i(Params::fx(slot, EqKey::On), 1.0);
         p.set_i(Params::fx(slot, EqKey::Pre), (slot % 2) as f32);
         p.set_i(Params::fx(slot, EqKey::Kind), 2.0);
-        for (k, v) in [7.0, 0.8, -12.0, 0.6, 1.0, 0.5, 20.0, 1.0, 0.0, 0.0].into_iter().enumerate() {
+        for (k, v) in [7.0, 0.8, -12.0, 0.6, 1.0, 0.5, 20.0, 1.0, 0.0, 0.0]
+            .into_iter()
+            .enumerate()
+        {
             p.set_i(Params::fx(slot, EqKey::V(k)), v);
         }
     }
     p.set(P::PitchMidi, 57.0);
-    for k in [P::PcHarmOn, P::PcRhyOn, P::PcShimOn, P::PcFrzOn, P::PcLofiOn] {
+    for k in [
+        P::PcHarmOn,
+        P::PcRhyOn,
+        P::PcShimOn,
+        P::PcFrzOn,
+        P::PcLofiOn,
+    ] {
         p.set(k, 1.0);
     }
     p.set(P::PcHarmV2, -3.0);
@@ -91,7 +100,12 @@ fn process_never_allocates() {
     let fs = 48000.0;
     let params = Arc::new(Params::default());
     everything_on(&params);
-    let (mut chain, mut h) = Chain::new(fs, params.clone(), Arc::new(Meters::default()), Some(rtrb::RingBuffer::new(4096).0));
+    let (mut chain, mut h) = Chain::new(
+        fs,
+        params.clone(),
+        Arc::new(Meters::default()),
+        Some(rtrb::RingBuffer::new(4096).0),
+    );
     let input = vec![0.1f32; 128];
     let mut l = vec![0f32; 128];
     let mut r = vec![0f32; 128];
@@ -99,7 +113,10 @@ fn process_never_allocates() {
     let ir = Box::new(IrSpectrum::new(&builtin_cab(0, fs), "test"));
     h.cmds.push(Cmd::SetIr(3, ir)).ok().unwrap();
     params.set(P::CabIr, 3.0);
-    h.cmds.push(Cmd::SetLoopBuffer(vec![0f32; 4 * 48000].into_boxed_slice())).ok().unwrap();
+    h.cmds
+        .push(Cmd::SetLoopBuffer(vec![0f32; 4 * 48000].into_boxed_slice()))
+        .ok()
+        .unwrap();
     params.set(P::DrumOn, 1.0);
     ARMED.with(|a| a.set(true));
     for i in 0..400 {
@@ -126,7 +143,10 @@ fn process_never_allocates() {
         params.set(P::AmpVoicing, (i % 7) as f32);
         params.set(P::ModType, ((i / 7) % 5) as f32);
         params.set(P::ReverbType, [1.0, 3.0, 4.0, 5.0, 6.0][(i / 11) % 5]);
-        params.set(P::DelayType, [0.0, 1.0, 2.0, 6.0, 7.0, 8.0, 9.0, 10.0][(i / 17) % 8]);
+        params.set(
+            P::DelayType,
+            [0.0, 1.0, 2.0, 6.0, 7.0, 8.0, 9.0, 10.0][(i / 17) % 8],
+        );
         params.set(P::CompPre, ((i / 23) % 2) as f32);
         params.set_i(Params::fx(0, EqKey::Kind), (1 + (i / 13) % 8) as f32);
         params.set(P::PcRhyMode, ((i / 29) % 3) as f32);
@@ -152,13 +172,22 @@ fn every_block_stays_finite() {
             p.set(P::DriveModel, model as f32);
             p.set(P::AmpVoicing, voicing as f32);
             p.set(P::ModType, (model % 5) as f32);
-            p.set_i(Params::fx(0, EqKey::Kind), (1 + (model + voicing) % 8) as f32);
+            p.set_i(
+                Params::fx(0, EqKey::Kind),
+                (1 + (model + voicing) % 8) as f32,
+            );
             p.set(P::ReverbType, [1.0, 3.0, 4.0, 5.0, 6.0][voicing % 5]);
-            p.set(P::DelayType, [0.0, 1.0, 6.0, 7.0, 8.0, 9.0, 10.0][(model + voicing) % 7]);
+            p.set(
+                P::DelayType,
+                [0.0, 1.0, 6.0, 7.0, 8.0, 9.0, 10.0][(model + voicing) % 7],
+            );
             let out = haze_dsp::render_offline(p, fs, 1.5);
             assert!(out.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
             let rms = (out.iter().map(|x| x * x).sum::<f32>() / out.len() as f32).sqrt();
-            assert!(rms > 0.005, "model {model} voicing {voicing}: silent (rms {rms})");
+            assert!(
+                rms > 0.005,
+                "model {model} voicing {voicing}: silent (rms {rms})"
+            );
         }
     }
 }
@@ -172,7 +201,11 @@ fn convolver_reproduces_ir() {
     for i in 0..(ir.len() + 2 * B) {
         out.push(c.tick(if i == 0 { 1.0 } else { 0.0 }));
     }
-    let err = ir.iter().zip(&out[B..]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+    let err = ir
+        .iter()
+        .zip(&out[B..])
+        .map(|(a, b)| (a - b).abs())
+        .fold(0f32, f32::max);
     assert!(err < 1e-4, "max error {err}");
 }
 
@@ -198,7 +231,10 @@ fn realtime_factor() {
     let t = std::time::Instant::now();
     let _ = haze_dsp::render_offline(p, fs, 10.0);
     let el = t.elapsed().as_secs_f32();
-    eprintln!("10 s of audio, full chain, rendered in {el:.3} s ({:.1}% of one core)", el / 10.0 * 100.0);
+    eprintln!(
+        "10 s of audio, full chain, rendered in {el:.3} s ({:.1}% of one core)",
+        el / 10.0 * 100.0
+    );
 }
 
 #[test]
@@ -301,16 +337,28 @@ fn mains_hum_does_not_reach_the_output() {
     let off = run_input(p, &hum);
     let tail = fs as usize..;
     let (on, off) = (rms(&on[tail.clone()]), rms(&off[tail]));
-    eprintln!("idle hum out: filter off {:.1} dBFS, on {:.1} dBFS", 20.0 * off.log10(), 20.0 * (on + 1e-9).log10());
-    assert!(off > 0.01, "without the filter the hum is audible (sanity): {off}");
-    assert!(on < off * 0.01, "hum filter must cut the idle buzz by 40 dB: {on} vs {off}");
+    eprintln!(
+        "idle hum out: filter off {:.1} dBFS, on {:.1} dBFS",
+        20.0 * off.log10(),
+        20.0 * (on + 1e-9).log10()
+    );
+    assert!(
+        off > 0.01,
+        "without the filter the hum is audible (sanity): {off}"
+    );
+    assert!(
+        on < off * 0.01,
+        "hum filter must cut the idle buzz by 40 dB: {on} vs {off}"
+    );
 }
 
 /// Low E (82.4 Hz) sits between the 50 and 100 Hz notches: it must pass nearly untouched.
 #[test]
 fn hum_filter_keeps_guitar_notes() {
     let fs = 48000.0;
-    let note: Vec<f32> = (0..fs as usize).map(|n| 0.3 * (std::f32::consts::TAU * 82.4 * n as f32 / fs).sin()).collect();
+    let note: Vec<f32> = (0..fs as usize)
+        .map(|n| 0.3 * (std::f32::consts::TAU * 82.4 * n as f32 / fs).sin())
+        .collect();
     let mut f = haze_dsp::blocks::HumFilter::new(fs);
     let y: Vec<f32> = note.iter().map(|x| f.tick(*x, 50.0)).collect();
     let loss = 20.0 * (rms(&y[24000..]) / rms(&note[24000..])).log10();
@@ -338,7 +386,10 @@ fn engine_start_has_no_blast() {
             peak_steady = peak_steady.max(pk);
         }
     }
-    assert!(peak_first <= peak_steady * 1.5 + 1e-4, "start-up peak {peak_first} vs steady {peak_steady}");
+    assert!(
+        peak_first <= peak_steady * 1.5 + 1e-4,
+        "start-up peak {peak_first} vs steady {peak_steady}"
+    );
 }
 
 /// A cheap USB interface as measured: hum plus hiss at −52 dBFS. The patch gate threshold
@@ -377,7 +428,11 @@ fn noisy_interface_gate_closes_between_notes() {
     let out = run_input(p, &input);
     let idle = rms(&out[..pluck_at]);
     let played = rms(&out[pluck_at..pluck_at + fs as usize / 4]);
-    eprintln!("idle {:.1} dBFS, note {:.1} dBFS", 20.0 * (idle + 1e-9).log10(), 20.0 * played.log10());
+    eprintln!(
+        "idle {:.1} dBFS, note {:.1} dBFS",
+        20.0 * (idle + 1e-9).log10(),
+        20.0 * played.log10()
+    );
     assert!(idle < 1e-4, "idle output must be silent: {idle}");
     assert!(played > 0.05, "the note must come through: {played}");
 }
@@ -394,12 +449,32 @@ fn reverb_tails_decay_for_every_type() {
         for (k, v) in [
             // a fixed input level: the leveller would change it while the test measures
             (P::InputAuto, 0.0),
-            (P::GateOn, 0.0), (P::AmpVoicing, 2.0), (P::AmpGain, 0.525), (P::AmpBass, 0.47), (P::AmpMid, 0.7),
-            (P::AmpTreble, 0.3), (P::AmpPresence, 0.58), (P::AmpMaster, 0.55), (P::AmpSag, 0.25), (P::CabIr, 1.0),
-            (P::DriveOn, 1.0), (P::DriveModel, 1.0), (P::DriveAmt, 1.0), (P::DelayOn, 1.0), (P::DelayMs, 400.0),
-            (P::DelayFeedback, 0.288), (P::DelayMix, 0.32), (P::DelayType, 1.0), (P::ReverbOn, 1.0),
-            (P::ReverbType, ty as f32), (P::ReverbTime, 7.4), (P::ReverbMix, 0.423),
-            (P::Delay2On, 1.0), (P::Delay2Type, 6.0), (P::Delay2Feedback, 0.53), (P::Delay2Mix, 0.66),
+            (P::GateOn, 0.0),
+            (P::AmpVoicing, 2.0),
+            (P::AmpGain, 0.525),
+            (P::AmpBass, 0.47),
+            (P::AmpMid, 0.7),
+            (P::AmpTreble, 0.3),
+            (P::AmpPresence, 0.58),
+            (P::AmpMaster, 0.55),
+            (P::AmpSag, 0.25),
+            (P::CabIr, 1.0),
+            (P::DriveOn, 1.0),
+            (P::DriveModel, 1.0),
+            (P::DriveAmt, 1.0),
+            (P::DelayOn, 1.0),
+            (P::DelayMs, 400.0),
+            (P::DelayFeedback, 0.288),
+            (P::DelayMix, 0.32),
+            (P::DelayType, 1.0),
+            (P::ReverbOn, 1.0),
+            (P::ReverbType, ty as f32),
+            (P::ReverbTime, 7.4),
+            (P::ReverbMix, 0.423),
+            (P::Delay2On, 1.0),
+            (P::Delay2Type, 6.0),
+            (P::Delay2Feedback, 0.53),
+            (P::Delay2Mix, 0.66),
         ] {
             p.set(k, v);
         }
@@ -410,11 +485,18 @@ fn reverb_tails_decay_for_every_type() {
                 seed ^= seed << 13;
                 seed ^= seed >> 17;
                 seed ^= seed << 5;
-                if i < fs as usize * 2 { 0.3 * (seed as f32 / u32::MAX as f32 - 0.5) } else { 0.0 }
+                if i < fs as usize * 2 {
+                    0.3 * (seed as f32 / u32::MAX as f32 - 0.5)
+                } else {
+                    0.0
+                }
             })
             .collect();
         let out = run_input(p, &input);
-        assert!(out.iter().all(|x| x.is_finite()), "type {ty}: non-finite output");
+        assert!(
+            out.iter().all(|x| x.is_finite()),
+            "type {ty}: non-finite output"
+        );
         let s = fs as usize;
         let during = rms(&out[s..2 * s]);
         let early = rms(&out[2 * s..3 * s]);
@@ -424,9 +506,19 @@ fn reverb_tails_decay_for_every_type() {
         // (a runaway sits at or above the playing level; a healthy 7.4 s tail with two
         // feedback delays on top measures −6 dB here, since cubic delay reads stopped
         // darkening every repeat: 0.6 = −4.4 dB keeps a margin both ways)
-        assert!(early < during * 0.6, "type {ty}: tail louder than the input ({early} vs {during})");
-        eprintln!("reverb {ty}: 1 s after the input {:.1} dBFS, 18 s after {:.1} dBFS", 20.0 * (early + 1e-12).log10(), 20.0 * (late + 1e-12).log10());
-        assert!(late < early * 0.01, "type {ty}: tail must decay by 40 dB ({early} → {late})");
+        assert!(
+            early < during * 0.6,
+            "type {ty}: tail louder than the input ({early} vs {during})"
+        );
+        eprintln!(
+            "reverb {ty}: 1 s after the input {:.1} dBFS, 18 s after {:.1} dBFS",
+            20.0 * (early + 1e-12).log10(),
+            20.0 * (late + 1e-12).log10()
+        );
+        assert!(
+            late < early * 0.01,
+            "type {ty}: tail must decay by 40 dB ({early} → {late})"
+        );
     }
 }
 
@@ -451,11 +543,24 @@ fn input_channel_follows_the_guitar() {
         }
         ch
     };
-    assert_eq!(run(&hum, &pluck), 1, "guitar on input 2 next to a humming input 1");
-    assert_eq!(run(&|i| hum(i) + 4.0 * pluck(i), &|_| 0.0), 0, "guitar (with hum) on input 1, input 2 silent");
+    assert_eq!(
+        run(&hum, &pluck),
+        1,
+        "guitar on input 2 next to a humming input 1"
+    );
+    assert_eq!(
+        run(&|i| hum(i) + 4.0 * pluck(i), &|_| 0.0),
+        0,
+        "guitar (with hum) on input 1, input 2 silent"
+    );
     assert_eq!(run(&|_| 0.0, &|_| 0.0), 0, "silence: stay on input 1");
     // seen live: guitar at −22 dBFS on input 1 over −27 dBFS hum, input 2 silent (−76) but
     // catching −30 dB of crosstalk from it
     let noise = |i: usize| 1.5e-4 * ((i as f32 * 12.9898).sin() * 43758.547).fract();
-    assert_eq!(run(&|i| hum(i) + 4.0 * pluck(i), &|i| noise(i) + 0.03 * 4.0 * pluck(i)), 0, "crosstalk on input 2 must not win");
+    assert_eq!(
+        run(&|i| hum(i) + 4.0 * pluck(i), &|i| noise(i)
+            + 0.03 * 4.0 * pluck(i)),
+        0,
+        "crosstalk on input 2 must not win"
+    );
 }

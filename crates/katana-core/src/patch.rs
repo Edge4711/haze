@@ -84,7 +84,9 @@ impl Patch {
 
     /// Block by key (`"AMP"`, `"Patch_0"`), if this model has it.
     pub fn block_by_key(&self, key: &str) -> Option<&[u8]> {
-        self.model.block_index(key).map(|i| self.blocks[i].as_slice())
+        self.model
+            .block_index(key)
+            .map(|i| self.blocks[i].as_slice())
     }
 
     pub fn block(&self, i: usize) -> &[u8] {
@@ -117,26 +119,42 @@ impl Patch {
     }
 
     pub fn name(&self) -> String {
-        String::from_utf8_lossy(&self.blocks[blk::NAME]).trim_end().to_string()
+        String::from_utf8_lossy(&self.blocks[blk::NAME])
+            .trim_end()
+            .to_string()
     }
 
     pub fn set_name(&mut self, name: &str) {
         let mut n = [b' '; 16];
-        for (i, c) in name.chars().filter(|c| (' '..='}').contains(c)).take(16).enumerate() {
+        for (i, c) in name
+            .chars()
+            .filter(|c| (' '..='}').contains(c))
+            .take(16)
+            .enumerate()
+        {
             n[i] = c as u8;
         }
         self.blocks[blk::NAME].copy_from_slice(&n);
     }
 
     pub fn get(&self, r: ParamRef) -> i16 {
-        debug_assert_eq!(r.model, self.model, "{} read from a {:?} patch", r.param.prm, self.model);
+        debug_assert_eq!(
+            r.model, self.model,
+            "{} read from a {:?} patch",
+            r.param.prm, self.model
+        );
         let o = r.param.off as usize;
-        r.param.decode(&self.blocks[r.block][o..o + r.param.width()])
+        r.param
+            .decode(&self.blocks[r.block][o..o + r.param.width()])
     }
 
     /// Set a value; returns (relative address, encoded bytes) for sending to the amp.
     pub fn set(&mut self, r: ParamRef, v: i16) -> (u32, Vec<u8>) {
-        debug_assert_eq!(r.model, self.model, "{} written to a {:?} patch", r.param.prm, self.model);
+        debug_assert_eq!(
+            r.model, self.model,
+            "{} written to a {:?} patch",
+            r.param.prm, self.model
+        );
         let enc = r.param.encode(v);
         let o = r.param.off as usize;
         self.blocks[r.block][o..o + enc.len()].copy_from_slice(&enc);
@@ -176,7 +194,9 @@ impl Patch {
 
     /// Value of a parameter found by block key and BTS id (0 when this model lacks it).
     pub fn value(&self, block: &str, prm: &str) -> i16 {
-        ParamRef::find_in(self.model, block, crate::map::Key::Prm(leak(prm))).map(|r| self.get(r)).unwrap_or(0)
+        ParamRef::find_in(self.model, block, crate::map::Key::Prm(leak(prm)))
+            .map(|r| self.get(r))
+            .unwrap_or(0)
     }
 
     /// Gen 3: one switch and one colour (0..=2 → green/red/yellow) per section, and each colour
@@ -202,14 +222,31 @@ impl Patch {
                 [Led::Green, Led::Red, Led::Yellow][colour(i)]
             };
             let d = self.model.block_index(key).map(|x| &self.model.blocks()[x]);
-            d.and_then(|d| d.params.first()).and_then(|p| p.label(at(key, 0))).unwrap_or("").to_string()
+            d.and_then(|d| d.params.first())
+                .and_then(|p| p.label(at(key, 0)))
+                .unwrap_or("")
+                .to_string()
         });
-        let amp = ParamRef::find_in(self.model, "AMP", crate::map::Key::Prm("PRMID_PATCH_AMP_TYPE"));
-        let mut amp = amp.and_then(|r| r.param.label(self.get(r))).unwrap_or("?").to_string();
+        let amp = ParamRef::find_in(
+            self.model,
+            "AMP",
+            crate::map::Key::Prm("PRMID_PATCH_AMP_TYPE"),
+        );
+        let mut amp = amp
+            .and_then(|r| r.param.label(self.get(r)))
+            .unwrap_or("?")
+            .to_string();
         if at("AMP", 9) != 0 {
             amp.push_str(" VARIATION");
         }
-        Summary { name: self.name(), amp, gain: at("AMP", 0), volume: at("AMP", 1), leds, fx_names }
+        Summary {
+            name: self.name(),
+            amp,
+            gain: at("AMP", 0),
+            volume: at("AMP", 1),
+            leds,
+            fx_names,
+        }
     }
 
     fn summary_mk2(&self) -> Summary {
@@ -232,10 +269,24 @@ impl Patch {
         let mut leds = [Led::Off; 5];
         for i in 0..5 {
             let l = led(self.raw(st, 13 + i));
-            leds[i] = if sw[i] { if l == Led::Off { Led::Green } else { l } } else { Led::Off };
+            leds[i] = if sw[i] {
+                if l == Led::Off {
+                    Led::Green
+                } else {
+                    l
+                }
+            } else {
+                Led::Off
+            };
         }
         let lab = |b: usize, idx: u16, v: i16| {
-            self.defs()[b].params.iter().find(|p| p.idx == idx).and_then(|p| p.label(v)).unwrap_or("").to_string()
+            self.defs()[b]
+                .params
+                .iter()
+                .find(|p| p.idx == idx)
+                .and_then(|p| p.label(v))
+                .unwrap_or("")
+                .to_string()
         };
         let fx_names = [
             lab(blk::PATCH_0, 1, self.raw(blk::PATCH_0, 1)),
@@ -258,7 +309,8 @@ impl Patch {
     /// blocks hold where the physical knobs are, not part of the tone).
     pub fn same_sound(&self, other: &Patch) -> bool {
         self.model == other.model
-            && (0..self.blocks.len()).all(|i| self.model.read_only(i) || self.blocks[i] == other.blocks[i])
+            && (0..self.blocks.len())
+                .all(|i| self.model.read_only(i) || self.blocks[i] == other.blocks[i])
     }
 
     /// Stable content id (FNV-1a 64 over all blocks but the Gen 3 read-only knob positions).
@@ -284,14 +336,19 @@ impl Patch {
         m.blocks()
             .iter()
             .enumerate()
-            .filter(|(i, _)| !m.read_only(*i) && (with_status || m != Model::Mk2 || *i != blk::STATUS))
+            .filter(|(i, _)| {
+                !m.read_only(*i) && (with_status || m != Model::Mk2 || *i != blk::STATUS)
+            })
             .map(|(i, b)| m.dt1(dev, base + b.addr, &self.blocks[i]))
             .collect()
     }
 
     /// Iterate (block key, bytes).
     pub fn iter_blocks(&self) -> impl Iterator<Item = (&'static str, &[u8])> {
-        self.defs().iter().zip(self.blocks.iter()).map(|(d, b)| (d.key, b.as_slice()))
+        self.defs()
+            .iter()
+            .zip(self.blocks.iter())
+            .map(|(d, b)| (d.key, b.as_slice()))
     }
 }
 

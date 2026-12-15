@@ -18,12 +18,20 @@ pub fn enabled(root: &Path) -> bool {
 }
 
 pub fn set(root: &Path, on: bool) {
-    let _ = if on { std::fs::remove_file(root.join(OFF)) } else { std::fs::write(root.join(OFF), "") };
+    let _ = if on {
+        std::fs::remove_file(root.join(OFF))
+    } else {
+        std::fs::write(root.join(OFF), "")
+    };
 }
 
 /// `v1.2.3` or `1.2.3`; anything else (a pre-release included) is `None`.
 fn parse(v: &str) -> Option<[u32; 3]> {
-    let mut it = v.strip_prefix('v').unwrap_or(v).split('.').map(|x| x.parse().ok());
+    let mut it = v
+        .strip_prefix('v')
+        .unwrap_or(v)
+        .split('.')
+        .map(|x| x.parse().ok());
     let r = [it.next()??, it.next()??, it.next()??];
     it.next().is_none().then_some(r)
 }
@@ -39,7 +47,9 @@ pub fn check(root: &Path, found: impl FnOnce(String) + Send + 'static) {
     if !enabled(root) {
         return;
     }
-    let day = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+    let day = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400);
     let last = root.join(LAST);
     let cached = std::fs::read_to_string(&last).unwrap_or_default();
     if let Some((d, v)) = cached.trim().split_once(' ') {
@@ -63,7 +73,9 @@ pub fn check(root: &Path, found: impl FnOnce(String) + Send + 'static) {
         let tag = reply
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
             .and_then(|j| j["tag_name"].as_str().map(String::from));
-        let Some(tag) = tag.filter(|t| parse(t).is_some()) else { return };
+        let Some(tag) = tag.filter(|t| parse(t).is_some()) else {
+            return;
+        };
         let _ = std::fs::write(last, format!("{day} {tag}"));
         if let Some(v) = newer(&tag) {
             found(v);

@@ -86,7 +86,10 @@ impl Model {
     }
 
     pub fn slot_label(self, slot: u8) -> &'static str {
-        sysex::SLOT_LABELS.get(slot as usize).copied().unwrap_or("?")
+        sysex::SLOT_LABELS
+            .get(slot as usize)
+            .copied()
+            .unwrap_or("?")
     }
 
     /// Address of the amp's current patch number (2 bytes).
@@ -173,15 +176,30 @@ mod tests {
         assert_eq!(g.decode_patch_number(&[0, 9]), Some(9));
         assert_eq!(Model::Mk2.decode_patch_number(&[0, 4]), Some(4));
         // the edit buffer's last block lies inside the span
-        let last = g.blocks().iter().map(|b| b.addr + b.len as u32).max().unwrap();
+        let last = g
+            .blocks()
+            .iter()
+            .map(|b| b.addr + b.len as u32)
+            .max()
+            .unwrap();
         assert!(last <= g.temp_span());
-        let last = Model::Mk2.blocks().iter().map(|b| b.addr + b.len as u32).max().unwrap();
+        let last = Model::Mk2
+            .blocks()
+            .iter()
+            .map(|b| b.addr + b.len as u32)
+            .max()
+            .unwrap();
         assert!(last <= Model::Mk2.temp_span());
     }
 
     #[test]
     fn identity_picks_the_model() {
-        let id = |family| Identity { dev: 0x10, family, number: [0, 0], version: [0; 4] };
+        let id = |family| Identity {
+            dev: 0x10,
+            family,
+            number: [0, 0],
+            version: [0; 4],
+        };
         assert_eq!(Model::from_identity(&id([0x33, 0x03])), Some(Model::Mk2));
         assert_eq!(Model::from_identity(&id([0x07, 0x05])), Some(Model::Gen3));
         assert_eq!(Model::from_identity(&id([0x5A, 0x04])), None);
@@ -189,9 +207,15 @@ mod tests {
 
     #[test]
     fn framing_follows_the_model() {
-        assert_eq!(Model::Mk2.dt1(0, sysex::TEMP_PATCH, b"x"), sysex::dt1(0, sysex::TEMP_PATCH, b"x"));
+        assert_eq!(
+            Model::Mk2.dt1(0, sysex::TEMP_PATCH, b"x"),
+            sysex::dt1(0, sysex::TEMP_PATCH, b"x")
+        );
         let m = Model::Gen3.dt1(0x10, lin(0x2000_0602), &[0x32]);
-        assert_eq!(m, [0xF0, 0x41, 0x10, 0x01, 0x05, 0x07, 0x12, 0x20, 0x00, 0x06, 0x02, 0x32, 0x26, 0xF7]);
+        assert_eq!(
+            m,
+            [0xF0, 0x41, 0x10, 0x01, 0x05, 0x07, 0x12, 0x20, 0x00, 0x06, 0x02, 0x32, 0x26, 0xF7]
+        );
         assert_eq!(Model::Gen3.parse_dt1(&m).unwrap().data, [0x32]);
         assert_eq!(Model::Mk2.parse_dt1(&m), None);
     }
@@ -199,8 +223,14 @@ mod tests {
     #[test]
     fn read_only_blocks() {
         let g = Model::Gen3;
-        let ro: Vec<_> = (0..g.blocks().len()).filter(|&i| g.read_only(i)).map(|i| g.blocks()[i].key).collect();
-        assert_eq!(ro, ["PATCH_KNOB_READONLY", "PATCH_KNOB_SOLO_DELAY_READONLY"]);
+        let ro: Vec<_> = (0..g.blocks().len())
+            .filter(|&i| g.read_only(i))
+            .map(|i| g.blocks()[i].key)
+            .collect();
+        assert_eq!(
+            ro,
+            ["PATCH_KNOB_READONLY", "PATCH_KNOB_SOLO_DELAY_READONLY"]
+        );
         assert!((0..Model::Mk2.blocks().len()).all(|i| !Model::Mk2.read_only(i)));
     }
 }

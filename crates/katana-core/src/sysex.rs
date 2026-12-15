@@ -14,12 +14,20 @@ pub const DT1: u8 = 0x12;
 
 /// Linear address of a 7-bit-notation address such as `0x6000_0000`.
 pub const fn lin(addr7: u32) -> u32 {
-    ((addr7 & 0x7f00_0000) >> 3) | ((addr7 & 0x007f_0000) >> 2) | ((addr7 & 0x0000_7f00) >> 1) | (addr7 & 0x7f)
+    ((addr7 & 0x7f00_0000) >> 3)
+        | ((addr7 & 0x007f_0000) >> 2)
+        | ((addr7 & 0x0000_7f00) >> 1)
+        | (addr7 & 0x7f)
 }
 
 /// 4 wire bytes of a linear address.
 pub const fn addr_bytes(lin: u32) -> [u8; 4] {
-    [((lin >> 21) & 0x7f) as u8, ((lin >> 14) & 0x7f) as u8, ((lin >> 7) & 0x7f) as u8, (lin & 0x7f) as u8]
+    [
+        ((lin >> 21) & 0x7f) as u8,
+        ((lin >> 14) & 0x7f) as u8,
+        ((lin >> 7) & 0x7f) as u8,
+        (lin & 0x7f) as u8,
+    ]
 }
 
 pub const fn from_bytes(b: [u8; 4]) -> u32 {
@@ -87,7 +95,9 @@ pub const IDENTITY_REQUEST: [u8; 6] = [0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7];
 
 /// Device id from an Identity Reply if it is a KATANA (family 0x33).
 pub fn parse_identity(msg: &[u8]) -> Option<u8> {
-    parse_identity_full(msg).filter(|i| i.family[0] == 0x33).map(|i| i.dev)
+    parse_identity_full(msg)
+        .filter(|i| i.family[0] == 0x33)
+        .map(|i| i.dev)
 }
 
 /// Universal Identity Reply of any Roland/BOSS device:
@@ -105,13 +115,29 @@ pub struct Identity {
 impl Identity {
     /// `fam 33 03 · num 00 00 · ver 05 00 00 00`
     pub fn hex(&self) -> String {
-        let h = |b: &[u8]| b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ");
-        format!("fam {} · num {} · ver {}", h(&self.family), h(&self.number), h(&self.version))
+        let h = |b: &[u8]| {
+            b.iter()
+                .map(|x| format!("{x:02X}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        format!(
+            "fam {} · num {} · ver {}",
+            h(&self.family),
+            h(&self.number),
+            h(&self.version)
+        )
     }
 }
 
 pub fn parse_identity_full(msg: &[u8]) -> Option<Identity> {
-    if msg.len() < 15 || msg[0] != 0xF0 || msg[1] != 0x7E || msg[3] != 0x06 || msg[4] != 0x02 || msg[5] != ROLAND {
+    if msg.len() < 15
+        || msg[0] != 0xF0
+        || msg[1] != 0x7E
+        || msg[3] != 0x06
+        || msg[4] != 0x02
+        || msg[5] != ROLAND
+    {
         return None;
     }
     Some(Identity {
@@ -137,14 +163,23 @@ pub fn parse_dt1(msg: &[u8]) -> Option<Dt1> {
 pub fn parse_dt1_model(model: &[u8], msg: &[u8]) -> Option<Dt1> {
     let n = model.len();
     // F0 41 dev <model> 12 <4 addr> <≥1 data> sum F7
-    if msg.len() < n + 10 || msg[0] != 0xF0 || msg[1] != ROLAND || msg[3..3 + n] != *model || msg[3 + n] != DT1 || *msg.last()? != 0xF7 {
+    if msg.len() < n + 10
+        || msg[0] != 0xF0
+        || msg[1] != ROLAND
+        || msg[3..3 + n] != *model
+        || msg[3 + n] != DT1
+        || *msg.last()? != 0xF7
+    {
         return None;
     }
     let body = &msg[4 + n..msg.len() - 2];
     if checksum(body) != msg[msg.len() - 2] {
         return None;
     }
-    Some(Dt1 { addr: from_bytes([body[0], body[1], body[2], body[3]]), data: body[4..].to_vec() })
+    Some(Dt1 {
+        addr: from_bytes([body[0], body[1], body[2], body[3]]),
+        data: body[4..].to_vec(),
+    })
 }
 
 #[cfg(test)]
@@ -163,14 +198,20 @@ mod tests {
     fn rq1_matches_captured() {
         // Verified against the real amp: request of the current patch name.
         let m = rq1(0x00, TEMP_PATCH, 16);
-        assert_eq!(m, vec![0xF0, 0x41, 0x00, 0, 0, 0, 0x33, 0x11, 0x60, 0, 0, 0, 0, 0, 0, 0x10, 0x10, 0xF7]);
+        assert_eq!(
+            m,
+            vec![0xF0, 0x41, 0x00, 0, 0, 0, 0x33, 0x11, 0x60, 0, 0, 0, 0, 0, 0, 0x10, 0x10, 0xF7]
+        );
     }
 
     #[test]
     fn dt1_parse_captured_reply() {
         // Captured reply: "Bohemian Rhapsod"
         let raw = "F0 41 00 00 00 00 33 12 60 00 00 00 42 6F 68 65 6D 69 61 6E 20 52 68 61 70 73 6F 64 0C F7";
-        let b: Vec<u8> = raw.split(' ').map(|h| u8::from_str_radix(h, 16).unwrap()).collect();
+        let b: Vec<u8> = raw
+            .split(' ')
+            .map(|h| u8::from_str_radix(h, 16).unwrap())
+            .collect();
         let d = parse_dt1(&b).unwrap();
         assert_eq!(d.addr, TEMP_PATCH);
         assert_eq!(d.data, b"Bohemian Rhapsod");
@@ -178,7 +219,9 @@ mod tests {
     }
 
     fn bytes(raw: &str) -> Vec<u8> {
-        raw.split(' ').map(|h| u8::from_str_radix(h, 16).unwrap()).collect()
+        raw.split(' ')
+            .map(|h| u8::from_str_radix(h, 16).unwrap())
+            .collect()
     }
 
     #[test]
@@ -189,13 +232,22 @@ mod tests {
         assert_eq!(addr_bytes(d.addr), [0x20, 0x00, 0x06, 0x02]);
         assert_eq!(d.data, [0x32]);
         let name = bytes("F0 41 10 01 05 07 12 20 00 00 00 50 72 6F 20 4D 45 54 20 33 20 20 20 20 20 20 20 76 F7");
-        assert_eq!(parse_dt1_model(&GEN3_MODEL_ID, &name).unwrap().data, b"Pro MET 3       ");
+        assert_eq!(
+            parse_dt1_model(&GEN3_MODEL_ID, &name).unwrap().data,
+            b"Pro MET 3       "
+        );
         // the one-byte reply under the minimum length of a 4-byte model id still parses
         let mode = bytes("F0 41 10 01 05 07 12 7F 00 00 00 01 00 F7");
         assert_eq!(parse_dt1_model(&GEN3_MODEL_ID, &mode).unwrap().data, [0x01]);
         // a Gen 3 message is not a MkII one, and the other way round
         assert_eq!(parse_dt1(&knob), None);
-        assert_eq!(parse_dt1_model(&GEN3_MODEL_ID, &bytes("F0 41 00 00 00 00 33 12 60 00 00 00 42 0C F7")), None);
+        assert_eq!(
+            parse_dt1_model(
+                &GEN3_MODEL_ID,
+                &bytes("F0 41 00 00 00 00 33 12 60 00 00 00 42 0C F7")
+            ),
+            None
+        );
         // RQ1 frame: same header, 4-byte address and size, Roland checksum
         assert_eq!(
             rq1_model(&GEN3_MODEL_ID, 0x10, lin(0x2000_0000), 16),
@@ -205,12 +257,16 @@ mod tests {
 
     #[test]
     fn identity() {
-        let r = [0xF0, 0x7E, 0x00, 0x06, 0x02, 0x41, 0x33, 0x03, 0, 0, 5, 0, 0, 0, 0xF7];
+        let r = [
+            0xF0, 0x7E, 0x00, 0x06, 0x02, 0x41, 0x33, 0x03, 0, 0, 5, 0, 0, 0, 0xF7,
+        ];
         assert_eq!(parse_identity(&r), Some(0));
         let i = parse_identity_full(&r).unwrap();
         assert_eq!(i.hex(), "fam 33 03 · num 00 00 · ver 05 00 00 00");
         // another Roland family: identified, but not taken for a KATANA
-        let other = [0xF0, 0x7E, 0x10, 0x06, 0x02, 0x41, 0x5A, 0x04, 1, 0, 1, 0, 0, 0, 0xF7];
+        let other = [
+            0xF0, 0x7E, 0x10, 0x06, 0x02, 0x41, 0x5A, 0x04, 1, 0, 1, 0, 0, 0, 0xF7,
+        ];
         assert_eq!(parse_identity(&other), None);
         assert_eq!(parse_identity_full(&other).map(|i| i.dev), Some(0x10));
         assert_eq!(parse_identity_full(&r[..8]), None);

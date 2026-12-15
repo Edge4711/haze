@@ -13,7 +13,9 @@ use slint::{Color, Model, ModelRc, SharedString, VecModel};
 
 use crate::{PcCard, PcCtl};
 
-const NOTES: [&str; 12] = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+const NOTES: [&str; 12] = [
+    "C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B",
+];
 /// Harmony voices: label, scale steps.
 const VOICES: [(&str, f32); 11] = [
     ("Off", 0.0),
@@ -40,9 +42,21 @@ enum Fmt {
 #[derive(Clone, Copy)]
 enum Ctl {
     /// fader from `lo` to `hi`, exponential when `log`
-    Fader { p: P, label: &'static str, lo: f32, hi: f32, log: bool, fmt: Fmt },
+    Fader {
+        p: P,
+        label: &'static str,
+        lo: f32,
+        hi: f32,
+        log: bool,
+        fmt: Fmt,
+    },
     /// segmented or stepper choice: options and the value each one stores
-    Pick { p: P, label: &'static str, opts: &'static [(&'static str, f32)], stepper: bool },
+    Pick {
+        p: P,
+        label: &'static str,
+        opts: &'static [(&'static str, f32)],
+        stepper: bool,
+    },
 }
 
 struct CardDef {
@@ -77,11 +91,38 @@ const CARDS: [CardDef; 6] = [
         latch: None,
         hue: 0x7C6CF0,
         ctls: &[
-            Ctl::Pick { p: P::PcHarmKey, label: "Key", opts: &KEYS, stepper: true },
-            Ctl::Pick { p: P::PcHarmMinor, label: "Scale", opts: &[("Major", 0.0), ("Minor", 1.0)], stepper: false },
-            Ctl::Pick { p: P::PcHarmV1, label: "Voice 1", opts: &VOICES_1, stepper: true },
-            Ctl::Pick { p: P::PcHarmV2, label: "Voice 2", opts: &VOICES, stepper: true },
-            Ctl::Fader { p: P::PcHarmMix, label: "Level", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
+            Ctl::Pick {
+                p: P::PcHarmKey,
+                label: "Key",
+                opts: &KEYS,
+                stepper: true,
+            },
+            Ctl::Pick {
+                p: P::PcHarmMinor,
+                label: "Scale",
+                opts: &[("Major", 0.0), ("Minor", 1.0)],
+                stepper: false,
+            },
+            Ctl::Pick {
+                p: P::PcHarmV1,
+                label: "Voice 1",
+                opts: &VOICES_1,
+                stepper: true,
+            },
+            Ctl::Pick {
+                p: P::PcHarmV2,
+                label: "Voice 2",
+                opts: &VOICES,
+                stepper: true,
+            },
+            Ctl::Fader {
+                p: P::PcHarmMix,
+                label: "Level",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
         ],
     },
     CardDef {
@@ -91,10 +132,40 @@ const CARDS: [CardDef; 6] = [
         latch: None,
         hue: 0xE8A33D,
         ctls: &[
-            Ctl::Pick { p: P::PcRhyMode, label: "Mode", opts: &[("Multi-tap", 0.0), ("Slicer", 1.0), ("Tremolo", 2.0)], stepper: false },
-            Ctl::Pick { p: P::PcRhyDiv, label: "Note", opts: &[("1/4", 0.0), ("1/8", 1.0), ("1/8 .", 2.0), ("1/16", 3.0), ("1/8 T", 4.0)], stepper: false },
-            Ctl::Fader { p: P::PcRhyAmt, label: "Amount", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
-            Ctl::Fader { p: P::PcRhyMix, label: "Mix", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
+            Ctl::Pick {
+                p: P::PcRhyMode,
+                label: "Mode",
+                opts: &[("Multi-tap", 0.0), ("Slicer", 1.0), ("Tremolo", 2.0)],
+                stepper: false,
+            },
+            Ctl::Pick {
+                p: P::PcRhyDiv,
+                label: "Note",
+                opts: &[
+                    ("1/4", 0.0),
+                    ("1/8", 1.0),
+                    ("1/8 .", 2.0),
+                    ("1/16", 3.0),
+                    ("1/8 T", 4.0),
+                ],
+                stepper: false,
+            },
+            Ctl::Fader {
+                p: P::PcRhyAmt,
+                label: "Amount",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
+            Ctl::Fader {
+                p: P::PcRhyMix,
+                label: "Mix",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
         ],
     },
     CardDef {
@@ -104,10 +175,36 @@ const CARDS: [CardDef; 6] = [
         latch: None,
         hue: 0x4FC3E8,
         ctls: &[
-            Ctl::Pick { p: P::PcShimPitch, label: "Interval", opts: &[("+Octave", 12.0), ("+5th", 7.0), ("+2 Oct", 24.0)], stepper: false },
-            Ctl::Fader { p: P::PcShimDecay, label: "Decay", lo: 1.0, hi: 10.0, log: true, fmt: Fmt::Sec },
-            Ctl::Fader { p: P::PcShimAmt, label: "Shimmer", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
-            Ctl::Fader { p: P::PcShimMix, label: "Mix", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
+            Ctl::Pick {
+                p: P::PcShimPitch,
+                label: "Interval",
+                opts: &[("+Octave", 12.0), ("+5th", 7.0), ("+2 Oct", 24.0)],
+                stepper: false,
+            },
+            Ctl::Fader {
+                p: P::PcShimDecay,
+                label: "Decay",
+                lo: 1.0,
+                hi: 10.0,
+                log: true,
+                fmt: Fmt::Sec,
+            },
+            Ctl::Fader {
+                p: P::PcShimAmt,
+                label: "Shimmer",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
+            Ctl::Fader {
+                p: P::PcShimMix,
+                label: "Mix",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
         ],
     },
     CardDef {
@@ -117,8 +214,22 @@ const CARDS: [CardDef; 6] = [
         latch: Some("FREEZE"),
         hue: 0x8FD3FF,
         ctls: &[
-            Ctl::Fader { p: P::PcFrzTexture, label: "Texture", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
-            Ctl::Fader { p: P::PcFrzMix, label: "Level", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
+            Ctl::Fader {
+                p: P::PcFrzTexture,
+                label: "Texture",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
+            Ctl::Fader {
+                p: P::PcFrzMix,
+                label: "Level",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
         ],
     },
     CardDef {
@@ -128,11 +239,46 @@ const CARDS: [CardDef; 6] = [
         latch: None,
         hue: 0xE0736B,
         ctls: &[
-            Ctl::Fader { p: P::PcLofiBits, label: "Bits", lo: 16.0, hi: 3.0, log: false, fmt: Fmt::Bits },
-            Ctl::Fader { p: P::PcLofiRate, label: "Rate", lo: 48000.0, hi: 1500.0, log: true, fmt: Fmt::Khz },
-            Ctl::Fader { p: P::PcLofiWow, label: "Wow", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
-            Ctl::Fader { p: P::PcLofiHiss, label: "Hiss", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
-            Ctl::Fader { p: P::PcLofiMix, label: "Mix", lo: 0.0, hi: 1.0, log: false, fmt: Fmt::Pct },
+            Ctl::Fader {
+                p: P::PcLofiBits,
+                label: "Bits",
+                lo: 16.0,
+                hi: 3.0,
+                log: false,
+                fmt: Fmt::Bits,
+            },
+            Ctl::Fader {
+                p: P::PcLofiRate,
+                label: "Rate",
+                lo: 48000.0,
+                hi: 1500.0,
+                log: true,
+                fmt: Fmt::Khz,
+            },
+            Ctl::Fader {
+                p: P::PcLofiWow,
+                label: "Wow",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
+            Ctl::Fader {
+                p: P::PcLofiHiss,
+                label: "Hiss",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
+            Ctl::Fader {
+                p: P::PcLofiMix,
+                label: "Mix",
+                lo: 0.0,
+                hi: 1.0,
+                log: false,
+                fmt: Fmt::Pct,
+            },
         ],
     },
     CardDef {
@@ -141,7 +287,14 @@ const CARDS: [CardDef; 6] = [
         on: P::PcStopOn,
         latch: Some("STOP"),
         hue: 0xC9B07A,
-        ctls: &[Ctl::Fader { p: P::PcStopTime, label: "Time", lo: 0.1, hi: 3.0, log: true, fmt: Fmt::Sec }],
+        ctls: &[Ctl::Fader {
+            p: P::PcStopTime,
+            label: "Time",
+            lo: 0.1,
+            hi: 3.0,
+            log: true,
+            fmt: Fmt::Sec,
+        }],
     },
 ];
 
@@ -167,7 +320,13 @@ fn ctl_param(c: &Ctl) -> P {
 
 /// Every persisted parameter: the switches (not the latches) and all controls.
 fn saved() -> impl Iterator<Item = P> {
-    CARDS.iter().flat_map(|c| c.latch.is_none().then_some(c.on).into_iter().chain(c.ctls.iter().map(ctl_param)))
+    CARDS.iter().flat_map(|c| {
+        c.latch
+            .is_none()
+            .then_some(c.on)
+            .into_iter()
+            .chain(c.ctls.iter().map(ctl_param))
+    })
 }
 
 fn name(p: P) -> String {
@@ -178,8 +337,12 @@ fn name(p: P) -> String {
 pub fn load(root: &Path, d: &Params) {
     let text = std::fs::read_to_string(root.join("pcfx.conf")).unwrap_or_default();
     for l in text.lines() {
-        let Some((k, v)) = l.split_once('=') else { continue };
-        let Ok(v) = v.trim().parse::<f32>() else { continue };
+        let Some((k, v)) = l.split_once('=') else {
+            continue;
+        };
+        let Ok(v) = v.trim().parse::<f32>() else {
+            continue;
+        };
         if let Some(p) = saved().find(|p| name(*p) == k.trim()) {
             if v.is_finite() {
                 d.set(p, v);
@@ -189,13 +352,17 @@ pub fn load(root: &Path, d: &Params) {
 }
 
 pub fn save(root: &Path, d: &Params) {
-    let text: String = saved().map(|p| format!("{}={}\n", name(p), d.get(p))).collect();
+    let text: String = saved()
+        .map(|p| format!("{}={}\n", name(p), d.get(p)))
+        .collect();
     let _ = std::fs::write(root.join("pcfx.conf"), text);
 }
 
 fn to_norm(c: &Ctl, v: f32) -> f32 {
     match *c {
-        Ctl::Fader { lo, hi, log: true, .. } => ((v / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0),
+        Ctl::Fader {
+            lo, hi, log: true, ..
+        } => ((v / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0),
         Ctl::Fader { lo, hi, .. } => ((v - lo) / (hi - lo)).clamp(0.0, 1.0),
         Ctl::Pick { .. } => 0.0,
     }
@@ -203,8 +370,15 @@ fn to_norm(c: &Ctl, v: f32) -> f32 {
 
 fn from_norm(c: &Ctl, n: f32) -> f32 {
     match *c {
-        Ctl::Fader { lo, hi, log: true, .. } => lo * (hi / lo).powf(n),
-        Ctl::Fader { lo, hi, fmt: Fmt::Bits, .. } => (lo + (hi - lo) * n).round(),
+        Ctl::Fader {
+            lo, hi, log: true, ..
+        } => lo * (hi / lo).powf(n),
+        Ctl::Fader {
+            lo,
+            hi,
+            fmt: Fmt::Bits,
+            ..
+        } => (lo + (hi - lo) * n).round(),
         Ctl::Fader { lo, hi, .. } => lo + (hi - lo) * n,
         Ctl::Pick { .. } => 0.0,
     }
@@ -223,13 +397,35 @@ fn ctl_row(k: &Ctl, d: &Params) -> PcCtl {
     match k {
         Ctl::Fader { p, label, fmt, .. } => {
             let x = d.get(*p);
-            PcCtl { label: (*label).into(), kind: 0, value: to_norm(k, x), text: text(*fmt, x).into(), options: ModelRc::default(), index: 0 }
+            PcCtl {
+                label: (*label).into(),
+                kind: 0,
+                value: to_norm(k, x),
+                text: text(*fmt, x).into(),
+                options: ModelRc::default(),
+                index: 0,
+            }
         }
-        Ctl::Pick { p, label, opts, stepper } => {
+        Ctl::Pick {
+            p,
+            label,
+            opts,
+            stepper,
+        } => {
             let x = d.get(*p);
-            let index = opts.iter().position(|(_, o)| (o - x).abs() < 1e-3).unwrap_or(0);
+            let index = opts
+                .iter()
+                .position(|(_, o)| (o - x).abs() < 1e-3)
+                .unwrap_or(0);
             let o: Vec<SharedString> = opts.iter().map(|(n, _)| SharedString::from(*n)).collect();
-            PcCtl { label: (*label).into(), kind: if *stepper { 2 } else { 1 }, value: 0.0, text: SharedString::default(), options: ModelRc::new(VecModel::from(o)), index: index as i32 }
+            PcCtl {
+                label: (*label).into(),
+                kind: if *stepper { 2 } else { 1 },
+                value: 0.0,
+                text: SharedString::default(),
+                options: ModelRc::new(VecModel::from(o)),
+                index: index as i32,
+            }
         }
     }
 }
@@ -237,7 +433,11 @@ fn ctl_row(k: &Ctl, d: &Params) -> PcCtl {
 fn blurb(c: &CardDef, d: &Params) -> String {
     if c.on == P::PcHarmOn {
         let key = NOTES[(d.get(P::PcHarmKey).max(0.0) as usize).min(11)];
-        let scale = if d.on(P::PcHarmMinor) { "minor" } else { "major" };
+        let scale = if d.on(P::PcHarmMinor) {
+            "minor"
+        } else {
+            "major"
+        };
         return format!("Up to two voices in {key} {scale}, following each note you play.");
     }
     c.blurb.to_string()
@@ -251,9 +451,23 @@ pub struct PcFxUi {
 
 impl PcFxUi {
     pub fn new(d: &Params) -> Self {
-        let ctls: Vec<Rc<VecModel<PcCtl>>> = CARDS.iter().map(|c| Rc::new(VecModel::from(c.ctls.iter().map(|k| ctl_row(k, d)).collect::<Vec<_>>()))).collect();
-        let cards = CARDS.iter().zip(&ctls).map(|(c, m)| Self::card_row(c, m, d)).collect::<Vec<_>>();
-        PcFxUi { cards: Rc::new(VecModel::from(cards)), ctls }
+        let ctls: Vec<Rc<VecModel<PcCtl>>> = CARDS
+            .iter()
+            .map(|c| {
+                Rc::new(VecModel::from(
+                    c.ctls.iter().map(|k| ctl_row(k, d)).collect::<Vec<_>>(),
+                ))
+            })
+            .collect();
+        let cards = CARDS
+            .iter()
+            .zip(&ctls)
+            .map(|(c, m)| Self::card_row(c, m, d))
+            .collect::<Vec<_>>();
+        PcFxUi {
+            cards: Rc::new(VecModel::from(cards)),
+            ctls,
+        }
     }
 
     fn card_row(c: &CardDef, m: &Rc<VecModel<PcCtl>>, d: &Params) -> PcCard {
@@ -279,12 +493,18 @@ impl PcFxUi {
                 let row = ctl_row(k, d);
                 let old = m.row_data(j);
                 // a choice's option list never changes: compare without it
-                if old.as_ref().is_none_or(|o| o.value != row.value || o.text != row.text || o.index != row.index) {
+                if old.as_ref().is_none_or(|o| {
+                    o.value != row.value || o.text != row.text || o.index != row.index
+                }) {
                     m.set_row_data(j, row);
                 }
             }
             let row = Self::card_row(c, m, d);
-            if self.cards.row_data(i).is_none_or(|o| o.on != row.on || o.blurb != row.blurb) {
+            if self
+                .cards
+                .row_data(i)
+                .is_none_or(|o| o.on != row.on || o.blurb != row.blurb)
+            {
                 self.cards.set_row_data(i, row);
             }
         }
@@ -293,14 +513,18 @@ impl PcFxUi {
 
 /// Card switch / latch pressed. Returns whether the change is worth saving.
 pub fn toggle(d: &Params, card: usize) -> bool {
-    let Some(c) = CARDS.get(card) else { return false };
+    let Some(c) = CARDS.get(card) else {
+        return false;
+    };
     d.set(c.on, if d.on(c.on) { 0.0 } else { 1.0 });
     c.latch.is_none()
 }
 
 /// Control `ctl` of `card` moved: `v` is 0..1 for a fader, the option index for a choice.
 pub fn set(d: &Params, card: usize, ctl: usize, v: f32) {
-    let Some(k) = CARDS.get(card).and_then(|c| c.ctls.get(ctl)) else { return };
+    let Some(k) = CARDS.get(card).and_then(|c| c.ctls.get(ctl)) else {
+        return;
+    };
     match k {
         Ctl::Fader { p, .. } => d.set(*p, from_norm(k, v)),
         Ctl::Pick { p, opts, .. } => {

@@ -35,9 +35,14 @@ impl IrSpectrum {
             let s = p * B;
             let e = (s + B).min(ir.len());
             buf[..e - s].copy_from_slice(&ir[s..e]);
-            fwd.process(&mut buf, &mut parts[p * BINS..(p + 1) * BINS]).expect("fft");
+            fwd.process(&mut buf, &mut parts[p * BINS..(p + 1) * BINS])
+                .expect("fft");
         }
-        IrSpectrum { parts, count, name: name.into() }
+        IrSpectrum {
+            parts,
+            count,
+            name: name.into(),
+        }
     }
 }
 
@@ -65,7 +70,10 @@ struct History {
 
 impl Convolver {
     pub fn new(ir: Box<IrSpectrum>) -> Self {
-        Self { ir, history: History::new() }
+        Self {
+            ir,
+            history: History::new(),
+        }
     }
 
     /// Swap the IR; returns the old one so the caller can drop it off the audio thread.
@@ -128,7 +136,9 @@ impl History {
         self.frame.copy_within(B..N, 0);
         self.frame[B..].copy_from_slice(&self.inbuf);
         self.time.copy_from_slice(&self.frame);
-        let _ = self.fwd.process_with_scratch(&mut self.time, &mut self.spec, &mut self.scratch_f);
+        let _ = self
+            .fwd
+            .process_with_scratch(&mut self.time, &mut self.spec, &mut self.scratch_f);
         self.fdl_pos = (self.fdl_pos + 1) % MAX_PARTS;
         let at = self.fdl_pos * BINS;
         self.fdl[at..at + BINS].copy_from_slice(&self.spec);
@@ -147,7 +157,9 @@ impl History {
         // real IFFT needs purely real DC and Nyquist bins
         self.acc[0].im = 0.0;
         self.acc[B].im = 0.0;
-        let _ = self.inv.process_with_scratch(&mut self.acc, &mut self.time, &mut self.scratch_i);
+        let _ = self
+            .inv
+            .process_with_scratch(&mut self.acc, &mut self.time, &mut self.scratch_i);
         let scale = 1.0 / N as f32;
         for (o, t) in self.outbuf.iter_mut().zip(&self.time[B..]) {
             *o = t * scale;
@@ -171,7 +183,9 @@ impl Cabinet {
     pub fn new(fs: f32, selected: usize) -> Self {
         Self {
             history: History::new(),
-            slots: std::array::from_fn(|i| Box::new(IrSpectrum::new(&builtin_cab(i.min(2), fs), CABS[i.min(2)]))),
+            slots: std::array::from_fn(|i| {
+                Box::new(IrSpectrum::new(&builtin_cab(i.min(2), fs), CABS[i.min(2)]))
+            }),
             selected,
             previous: IrSpectrum {
                 parts: vec![Complex::default(); MAX_PARTS * BINS],
@@ -257,21 +271,64 @@ pub const CABS: [&str; 3] = ["1x12 Open", "2x12 Open", "4x12 Closed"];
 const CAB_CURVES: [&[(f32, f32)]; 3] = [
     // 1x12 open back, American ceramic speaker: loose lows, smooth highs
     &[
-        (20.0, -30.0), (60.0, -14.0), (90.0, -4.0), (120.0, 0.0), (200.0, -1.0), (400.0, -2.0), (700.0, -3.0),
-        (1200.0, -1.0), (2000.0, 2.0), (2800.0, 4.0), (3500.0, 1.0), (4200.0, -2.0), (5000.0, -8.0),
-        (6000.0, -16.0), (8000.0, -30.0), (12000.0, -45.0), (24000.0, -60.0),
+        (20.0, -30.0),
+        (60.0, -14.0),
+        (90.0, -4.0),
+        (120.0, 0.0),
+        (200.0, -1.0),
+        (400.0, -2.0),
+        (700.0, -3.0),
+        (1200.0, -1.0),
+        (2000.0, 2.0),
+        (2800.0, 4.0),
+        (3500.0, 1.0),
+        (4200.0, -2.0),
+        (5000.0, -8.0),
+        (6000.0, -16.0),
+        (8000.0, -30.0),
+        (12000.0, -45.0),
+        (24000.0, -60.0),
     ],
     // 2x12 open back, British alnico: chime peak near 3 kHz
     &[
-        (20.0, -28.0), (55.0, -12.0), (85.0, -2.0), (110.0, 1.0), (200.0, 0.0), (450.0, -2.0), (800.0, -1.0),
-        (1500.0, 1.0), (2500.0, 4.0), (3200.0, 6.0), (4000.0, 2.0), (5000.0, -4.0), (6500.0, -15.0),
-        (8000.0, -28.0), (12000.0, -44.0), (24000.0, -60.0),
+        (20.0, -28.0),
+        (55.0, -12.0),
+        (85.0, -2.0),
+        (110.0, 1.0),
+        (200.0, 0.0),
+        (450.0, -2.0),
+        (800.0, -1.0),
+        (1500.0, 1.0),
+        (2500.0, 4.0),
+        (3200.0, 6.0),
+        (4000.0, 2.0),
+        (5000.0, -4.0),
+        (6500.0, -15.0),
+        (8000.0, -28.0),
+        (12000.0, -44.0),
+        (24000.0, -60.0),
     ],
     // 4x12 closed back, British ceramic (V30 type): tight thump, upper-mid bark, fizz cut
     &[
-        (20.0, -30.0), (50.0, -14.0), (75.0, -3.0), (105.0, 3.0), (140.0, 2.0), (250.0, 0.0), (500.0, -3.0),
-        (800.0, -2.0), (1500.0, 1.0), (2200.0, 3.0), (2800.0, 6.0), (3500.0, 2.0), (4000.0, -1.0),
-        (4800.0, 2.0), (5500.0, -6.0), (7000.0, -20.0), (9000.0, -34.0), (13000.0, -48.0), (24000.0, -60.0),
+        (20.0, -30.0),
+        (50.0, -14.0),
+        (75.0, -3.0),
+        (105.0, 3.0),
+        (140.0, 2.0),
+        (250.0, 0.0),
+        (500.0, -3.0),
+        (800.0, -2.0),
+        (1500.0, 1.0),
+        (2200.0, 3.0),
+        (2800.0, 6.0),
+        (3500.0, 2.0),
+        (4000.0, -1.0),
+        (4800.0, 2.0),
+        (5500.0, -6.0),
+        (7000.0, -20.0),
+        (9000.0, -34.0),
+        (13000.0, -48.0),
+        (24000.0, -60.0),
     ],
 ];
 
@@ -279,7 +336,10 @@ const CAB_CURVES: [&[(f32, f32)]; 3] = [
 pub fn cab_target_db(kind: usize, hz: f32) -> f32 {
     let c = CAB_CURVES[kind.min(2)];
     let f = hz.clamp(c[0].0, c[c.len() - 1].0);
-    let i = c.windows(2).position(|w| f <= w[1].0).unwrap_or(c.len() - 2);
+    let i = c
+        .windows(2)
+        .position(|w| f <= w[1].0)
+        .unwrap_or(c.len() - 2);
     let ((f0, d0), (f1, d1)) = (c[i], c[i + 1]);
     let t = (f / f0).ln() / (f1 / f0).ln();
     let base = d0 + (d1 - d0) * t;
@@ -332,7 +392,11 @@ pub fn builtin_cab(kind: usize, fs: f32) -> Vec<f32> {
     let fade = len / 4;
     let mut x: Vec<f32> = (0..len)
         .map(|i| {
-            let w = if i + fade >= len { 0.5 + 0.5 * (std::f64::consts::PI * (i + fade - len) as f64 / fade as f64).cos() } else { 1.0 };
+            let w = if i + fade >= len {
+                0.5 + 0.5 * (std::f64::consts::PI * (i + fade - len) as f64 / fade as f64).cos()
+            } else {
+                1.0
+            };
             (ir[i] / n as f64 * w) as f32
         })
         .collect();
@@ -354,7 +418,12 @@ pub fn level_by_band(x: &mut [f32], fs: f32) {
         .iter()
         .map(|&hz| {
             let w = std::f64::consts::TAU * hz / fs as f64;
-            let (re, im) = x.iter().enumerate().fold((0.0, 0.0), |(re, im), (k, &v)| (re + v as f64 * (w * k as f64).cos(), im - v as f64 * (w * k as f64).sin()));
+            let (re, im) = x.iter().enumerate().fold((0.0, 0.0), |(re, im), (k, &v)| {
+                (
+                    re + v as f64 * (w * k as f64).cos(),
+                    im - v as f64 * (w * k as f64).sin(),
+                )
+            });
             20.0 * re.hypot(im).log10()
         })
         .sum::<f64>()
@@ -382,7 +451,11 @@ pub fn normalize(x: &mut [f32]) {
 }
 
 /// Mono samples of a .wav at the engine rate (linear resampling), any bit depth.
-pub fn load_wav(path: &std::path::Path, fs: f32, max_len: Option<usize>) -> Result<Vec<f32>, String> {
+pub fn load_wav(
+    path: &std::path::Path,
+    fs: f32,
+    max_len: Option<usize>,
+) -> Result<Vec<f32>, String> {
     let mut r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = r.spec();
     let ch = spec.channels.max(1) as usize;
@@ -390,10 +463,15 @@ pub fn load_wav(path: &std::path::Path, fs: f32, max_len: Option<usize>) -> Resu
         hound::SampleFormat::Float => r.samples::<f32>().map(|s| s.unwrap_or(0.0)).collect(),
         hound::SampleFormat::Int => {
             let k = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
-            r.samples::<i32>().map(|s| s.unwrap_or(0) as f32 * k).collect()
+            r.samples::<i32>()
+                .map(|s| s.unwrap_or(0) as f32 * k)
+                .collect()
         }
     };
-    let mono: Vec<f32> = raw.chunks(ch).map(|c| c.iter().sum::<f32>() / ch as f32).collect();
+    let mono: Vec<f32> = raw
+        .chunks(ch)
+        .map(|c| c.iter().sum::<f32>() / ch as f32)
+        .collect();
     if mono.is_empty() {
         return Err("pusty plik WAV".into());
     }
@@ -428,7 +506,9 @@ mod tests {
     fn user_ir_lands_at_builtin_level() {
         let fs = 48000.0;
         // a "downloaded" IR: decaying impulse, peak at full scale (band level well above 7 dB)
-        let mut ir: Vec<f32> = (0..2048).map(|k| (-(k as f32) / 300.0).exp() * if k % 2 == 0 { 1.0 } else { 0.6 }).collect();
+        let mut ir: Vec<f32> = (0..2048)
+            .map(|k| (-(k as f32) / 300.0).exp() * if k % 2 == 0 { 1.0 } else { 0.6 })
+            .collect();
         assert!(band_db(&ir, fs) > 20.0);
         level_by_band(&mut ir, fs);
         assert!((band_db(&ir, fs) - CAB_BAND_DB).abs() < 0.01);

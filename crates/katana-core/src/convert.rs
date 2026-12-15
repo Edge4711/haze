@@ -18,11 +18,25 @@ pub(crate) enum Op {
     /// copy into one Gen 3 block
     Same { dst: &'static str, off: u16 },
     /// copy into `<fam>(first..first+2)`
-    AllColours { fam: &'static str, first: u8, off: u16 },
+    AllColours {
+        fam: &'static str,
+        first: u8,
+        off: u16,
+    },
     /// a TYPE through a value table; -1 = no Gen 3 counterpart
-    Type { dst: &'static str, off: u16, table: &'static [(i16, i16)], section: &'static str, colour: i8 },
+    Type {
+        dst: &'static str,
+        off: u16,
+        table: &'static [(i16, i16)],
+        section: &'static str,
+        colour: i8,
+    },
     /// an assign target type; no table = same value
-    Assign { dst: &'static str, off: u16, table: Option<&'static [(i16, i16)]> },
+    Assign {
+        dst: &'static str,
+        off: u16,
+        table: Option<&'static [(i16, i16)]>,
+    },
     /// MkII CONTOUR SW + SELECT → Gen 3 CONTOUR_COM KNOB (0 off, 1..=3)
     ContourMerge,
 }
@@ -66,7 +80,11 @@ pub fn mk2_to_gen3(mk2: &Patch) -> (Patch, Vec<&'static str>) {
                 16 if o + 16 <= src.len() => src[o..o + 16].to_vec(),
                 2 if o + 2 <= src.len() => {
                     let v = ((src[o] as i16) << 7) | src[o + 1] as i16;
-                    crate::map::ParamDef { kind: ParamKind::N4, ..NIBBLES }.encode(v)
+                    crate::map::ParamDef {
+                        kind: ParamKind::N4,
+                        ..NIBBLES
+                    }
+                    .encode(v)
                 }
                 1 if o < src.len() => vec![src[o]],
                 _ => continue,
@@ -78,8 +96,17 @@ pub fn mk2_to_gen3(mk2: &Patch) -> (Patch, Vec<&'static str>) {
                         put(&mut out, &format!("{fam}({})", first + c), off, &bytes);
                     }
                 }
-                Op::Type { dst, off, table, section, colour } => {
-                    let Some(&(_, to)) = table.iter().find(|(from, _)| *from == bytes[0] as i16) else { continue };
+                Op::Type {
+                    dst,
+                    off,
+                    table,
+                    section,
+                    colour,
+                } => {
+                    let Some(&(_, to)) = table.iter().find(|(from, _)| *from == bytes[0] as i16)
+                    else {
+                        continue;
+                    };
                     let to = if to >= 0 {
                         to
                     } else {
@@ -89,7 +116,11 @@ pub fn mk2_to_gen3(mk2: &Patch) -> (Patch, Vec<&'static str>) {
                             _ => continue, // AMP: every MkII model has a Gen 3 type
                         }
                         // MID BOOST, CHORUS, DIGITAL, PLATE
-                        if matches!(section, "MOD" | "FX") { 23 } else { 0 }
+                        if matches!(section, "MOD" | "FX") {
+                            23
+                        } else {
+                            0
+                        }
                     };
                     put(&mut out, dst, off, &[to as u8]);
                 }
@@ -106,14 +137,25 @@ pub fn mk2_to_gen3(mk2: &Patch) -> (Patch, Vec<&'static str>) {
                     put(&mut out, dst, off, &[v as u8]);
                 }
                 Op::ContourMerge => {
-                    let (sw, sel) = (src.get(0x56).copied().unwrap_or(0), src.get(0x57).copied().unwrap_or(0));
-                    put(&mut out, "CONTOUR_COM", 0, &[if sw == 0 { 0 } else { sel + 1 }]);
+                    let (sw, sel) = (
+                        src.get(0x56).copied().unwrap_or(0),
+                        src.get(0x57).copied().unwrap_or(0),
+                    );
+                    put(
+                        &mut out,
+                        "CONTOUR_COM",
+                        0,
+                        &[if sw == 0 { 0 } else { sel + 1 }],
+                    );
                 }
             }
         }
     }
     // A substituted type on the selected colour would sound wrong: switch that section off.
-    let colour = |out: &Patch, i: usize| out.block_by_key("COLOR").map_or(0, |b| b[i].min(2) as usize);
+    let colour = |out: &Patch, i: usize| {
+        out.block_by_key("COLOR")
+            .map_or(0, |b| b[i].min(2) as usize)
+    };
     // (section in SECTIONS, COLOR byte, SW byte): BOOSTER, MOD, FX, DELAY, REVERB
     for (s, ci, swi) in [(0, 0, 0), (1, 1, 1), (2, 2, 2), (3, 3, 3), (5, 4, 5)] {
         if unsupported[s][colour(&out, ci)] {
@@ -126,7 +168,12 @@ pub fn mk2_to_gen3(mk2: &Patch) -> (Patch, Vec<&'static str>) {
             put(&mut out, &format!("REVERB({})", c + 1), 1, &[2]);
         }
     }
-    let lost = SECTIONS.iter().zip(unsupported).filter(|(_, u)| u.iter().any(|x| *x)).map(|(s, _)| section_label(s)).collect();
+    let lost = SECTIONS
+        .iter()
+        .zip(unsupported)
+        .filter(|(_, u)| u.iter().any(|x| *x))
+        .map(|(s, _)| section_label(s))
+        .collect();
     (out, lost)
 }
 
@@ -165,7 +212,10 @@ pub fn mk2_equivalent(gen3_prm: &str) -> Option<&'static str> {
     equivalents().1.get(gen3_prm).copied()
 }
 
-type Maps = (HashMap<&'static str, &'static str>, HashMap<&'static str, &'static str>);
+type Maps = (
+    HashMap<&'static str, &'static str>,
+    HashMap<&'static str, &'static str>,
+);
 
 fn equivalents() -> &'static Maps {
     static M: OnceLock<Maps> = OnceLock::new();
@@ -177,8 +227,15 @@ fn equivalents() -> &'static Maps {
                 Op::AllColours { fam, first, off } => (format!("{fam}({first})"), off),
                 _ => continue,
             };
-            let Some(b) = Model::Gen3.block_index(&key).map(|i| &Model::Gen3.blocks()[i]) else { continue };
-            let Some(p) = b.params.iter().find(|p| p.off == off) else { continue };
+            let Some(b) = Model::Gen3
+                .block_index(&key)
+                .map(|i| &Model::Gen3.blocks()[i])
+            else {
+                continue;
+            };
+            let Some(p) = b.params.iter().find(|p| p.off == off) else {
+                continue;
+            };
             to3.entry(r.prm).or_insert(p.prm);
             to2.entry(p.prm).or_insert(r.prm);
         }
@@ -213,7 +270,10 @@ mod tests {
         assert_eq!(g.summary().amp, "LEAD");
         // 2×7-bit time becomes 4×4-bit, in all three DELAY colours
         for c in 1..=3 {
-            assert_eq!(g.get(g3(&format!("DELAY({c})"), "PRMID_PATCH_DELAY_TIME")), 1234);
+            assert_eq!(
+                g.get(g3(&format!("DELAY({c})"), "PRMID_PATCH_DELAY_TIME")),
+                1234
+            );
         }
         assert!(lost.is_empty(), "{lost:?}");
     }
@@ -230,15 +290,31 @@ mod tests {
         p.set_block(rb, &b);
         let (g, lost) = mk2_to_gen3(&p);
         assert_eq!(lost, ["MOD"]);
-        assert_eq!(g.get(g3("FX(1)", "PRMID_PATCH_FX_TYPE")), 23, "CHORUS stands in");
+        assert_eq!(
+            g.get(g3("FX(1)", "PRMID_PATCH_FX_TYPE")),
+            23,
+            "CHORUS stands in"
+        );
         assert_eq!(g.get(g3("SW", "PRMID_PATCH_SW_MOD_SW")), 0);
     }
 
     #[test]
     fn equivalents_both_ways() {
-        assert_eq!(gen3_equivalent("PRM_DLY_COMMON_DLY_TIME"), Some("PRMID_PATCH_DELAY_TIME"));
-        assert_eq!(gen3_equivalent("PRM_EQ_LOW_CUT"), Some("PRMID_PATCH_EQ_PEQ_LOW_CUT"));
-        assert_eq!(mk2_equivalent("PRMID_PATCH_REVERB_TIME"), Some("PRM_REVERB_TIME"));
-        assert_eq!(mk2_equivalent("PRMID_PATCH_AMP_TYPE"), Some("PRM_PREAMP_A_TYPE"));
+        assert_eq!(
+            gen3_equivalent("PRM_DLY_COMMON_DLY_TIME"),
+            Some("PRMID_PATCH_DELAY_TIME")
+        );
+        assert_eq!(
+            gen3_equivalent("PRM_EQ_LOW_CUT"),
+            Some("PRMID_PATCH_EQ_PEQ_LOW_CUT")
+        );
+        assert_eq!(
+            mk2_equivalent("PRMID_PATCH_REVERB_TIME"),
+            Some("PRM_REVERB_TIME")
+        );
+        assert_eq!(
+            mk2_equivalent("PRMID_PATCH_AMP_TYPE"),
+            Some("PRM_PREAMP_A_TYPE")
+        );
     }
 }

@@ -115,7 +115,12 @@ impl Credit {
 impl Credit {
     /// `Mesa Rectifier 4x12 · by someone · CC-BY`
     pub fn line(&self) -> String {
-        format!("{} · by {} · {}", self.title, self.creator, license_label(&self.license))
+        format!(
+            "{} · by {} · {}",
+            self.title,
+            self.creator,
+            license_label(&self.license)
+        )
     }
 }
 
@@ -158,7 +163,9 @@ fn challenge(verifier: &str) -> String {
 fn enc(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -172,7 +179,8 @@ fn dec(s: &str) -> String {
         match b[i] {
             b'+' => out.push(b' '),
             b'%' if i + 2 < b.len() => {
-                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16)
+                {
                     Ok(v) => {
                         out.push(v);
                         i += 2;
@@ -207,7 +215,11 @@ pub fn authorize_url(client_id: &str, challenge: &str, state: &str, kind: Kind) 
     ];
     match kind {
         Kind::Ir => p.push(("format", "ir")),
-        Kind::Nam => p.extend([("format", "nam"), ("gears", "amp_amp-cab"), ("architecture", "1")]),
+        Kind::Nam => p.extend([
+            ("format", "nam"),
+            ("gears", "amp_amp-cab"),
+            ("architecture", "1"),
+        ]),
     }
     let q: Vec<String> = p.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
     format!("{API}/oauth/authorize?{}", q.join("&"))
@@ -215,7 +227,9 @@ pub fn authorize_url(client_id: &str, challenge: &str, state: &str, kind: Kind) 
 
 pub fn open_browser(url: &str) -> bool {
     #[cfg(windows)]
-    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    let r = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg(url).spawn();
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -276,7 +290,11 @@ fn wait_redirect(l: &TcpListener, state: &str) -> Result<(String, u64), String> 
             }
         }
         if query(q, "state").as_deref() != Some(state) {
-            reply(&s, "400 Bad Request", "This link is not from the current Haze session");
+            reply(
+                &s,
+                "400 Bad Request",
+                "This link is not from the current Haze session",
+            );
             continue;
         }
         if let Some(e) = query(q, "error") {
@@ -311,16 +329,27 @@ fn http_err(e: ureq::Error) -> String {
         ureq::Error::Status(c, r) => {
             let body = r.into_string().unwrap_or_default();
             let msg = serde_json::from_str::<Value>(&body).ok().and_then(|v| {
-                v["error_description"].as_str().or(v["error"].as_str()).or(v["message"].as_str()).map(String::from)
+                v["error_description"]
+                    .as_str()
+                    .or(v["error"].as_str())
+                    .or(v["message"].as_str())
+                    .map(String::from)
             });
-            format!("HTTP {c}{}", msg.map(|m| format!(": {m}")).unwrap_or_default())
+            format!(
+                "HTTP {c}{}",
+                msg.map(|m| format!(": {m}")).unwrap_or_default()
+            )
         }
         other => other.to_string(),
     }
 }
 
 fn get_json(a: &ureq::Agent, url: &str, token: &str) -> Result<Value, String> {
-    let r = a.get(url).set("Authorization", &format!("Bearer {token}")).call().map_err(http_err)?;
+    let r = a
+        .get(url)
+        .set("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(http_err)?;
     serde_json::from_reader(r.into_reader().take(MAX_FILE)).map_err(|e| e.to_string())
 }
 
@@ -328,20 +357,34 @@ fn get_json(a: &ureq::Agent, url: &str, token: &str) -> Result<Value, String> {
 pub fn safe(s: &str) -> String {
     let t: String = s
         .chars()
-        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect::<String>()
         .trim()
         .trim_matches('.')
         .chars()
         .take(120)
         .collect();
-    if t.is_empty() { "untitled".into() } else { t }
+    if t.is_empty() {
+        "untitled".into()
+    } else {
+        t
+    }
 }
 
 /// Parse the tone JSON into the credit.
 pub fn credit_of(tone: &Value, id: u64) -> Credit {
     let u = &tone["user"];
-    let creator = u["display_name"].as_str().filter(|s| !s.is_empty()).or(u["username"].as_str()).unwrap_or("unknown");
+    let creator = u["display_name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or(u["username"].as_str())
+        .unwrap_or("unknown");
     Credit {
         tone_id: id,
         title: tone["title"].as_str().unwrap_or("TONE3000 IR").into(),
@@ -350,7 +393,11 @@ pub fn credit_of(tone: &Value, id: u64) -> Credit {
         url: tone["url"].as_str().unwrap_or("").into(),
         gear: match &tone["gear"] {
             Value::String(g) => g.clone(),
-            Value::Array(a) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("_"),
+            Value::Array(a) => a
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("_"),
             _ => String::new(),
         },
     }
@@ -362,7 +409,13 @@ pub fn store(dir: &Path, base: &str, bytes: &[u8], credit: &Credit) -> Result<Pa
 }
 
 /// The same for either kind: a .wav must be RIFF/WAVE, a .nam a model Haze can play.
-pub fn store_kind(dir: &Path, base: &str, bytes: &[u8], credit: &Credit, kind: Kind) -> Result<PathBuf, String> {
+pub fn store_kind(
+    dir: &Path,
+    base: &str,
+    bytes: &[u8],
+    credit: &Credit,
+    kind: Kind,
+) -> Result<PathBuf, String> {
     match kind {
         Kind::Ir if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" => {
             return Err(format!("{base}: not a .wav"));
@@ -390,13 +443,22 @@ pub fn store_kind(dir: &Path, base: &str, bytes: &[u8], credit: &Credit, kind: K
         "url": credit.url,
         "gear": credit.gear,
     });
-    std::fs::write(sidecar(&dst), serde_json::to_vec_pretty(&note).unwrap_or_default()).map_err(|e| e.to_string())?;
+    std::fs::write(
+        sidecar(&dst),
+        serde_json::to_vec_pretty(&note).unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())?;
     Ok(dst)
 }
 
 /// The whole pick, blocking: run it off the UI thread. `say` reports progress. One pick of
 /// either kind into `dir` (`<library>/irs` or `<library>/nam`).
-pub fn pick(dir: &Path, client_id: &str, kind: Kind, say: &dyn Fn(String)) -> Result<Picked, String> {
+pub fn pick(
+    dir: &Path,
+    client_id: &str,
+    kind: Kind,
+    say: &dyn Fn(String),
+) -> Result<Picked, String> {
     let verifier = rand_b64(32)?;
     let state = rand_b64(16)?;
     let listener = bind()?;
@@ -423,8 +485,13 @@ pub fn pick(dir: &Path, client_id: &str, kind: Kind, say: &dyn Fn(String)) -> Re
             ("client_id", client_id),
         ])
         .map_err(http_err)
-        .and_then(|r| serde_json::from_reader(r.into_reader().take(1 << 16)).map_err(|e| e.to_string()))?;
-    let token = tok["access_token"].as_str().ok_or("TONE3000: no access token in the reply")?.to_string();
+        .and_then(|r| {
+            serde_json::from_reader(r.into_reader().take(1 << 16)).map_err(|e| e.to_string())
+        })?;
+    let token = tok["access_token"]
+        .as_str()
+        .ok_or("TONE3000: no access token in the reply")?
+        .to_string();
 
     let tone = get_json(&a, &format!("{API}/tones/{tone_id}"), &token)?;
     let credit = credit_of(&tone, tone_id);
@@ -433,28 +500,54 @@ pub fn pick(dir: &Path, client_id: &str, kind: Kind, say: &dyn Fn(String)) -> Re
         Kind::Nam => "nam",
     };
     if tone["format"].as_str().is_some_and(|f| f != want) {
-        return Err(format!("“{}” is not a {want} tone (format {})", credit.title, tone["format"]));
+        return Err(format!(
+            "“{}” is not a {want} tone (format {})",
+            credit.title, tone["format"]
+        ));
     }
     // amps: classic (A1) models only, the architecture Haze can play
-    let arch = if kind == Kind::Nam { "&architecture=1" } else { "" };
-    let models = get_json(&a, &format!("{API}/models?tone_id={tone_id}&page_size=300{arch}"), &token)?;
+    let arch = if kind == Kind::Nam {
+        "&architecture=1"
+    } else {
+        ""
+    };
+    let models = get_json(
+        &a,
+        &format!("{API}/models?tone_id={tone_id}&page_size=300{arch}"),
+        &token,
+    )?;
     let list = models["data"].as_array().cloned().unwrap_or_default();
     if list.is_empty() {
         return Err(match kind {
             Kind::Ir => format!("“{}” has no files", credit.title),
-            Kind::Nam => format!("“{}” has no classic (A1) NAM models; Haze plays A1 WaveNet and LSTM captures", credit.title),
+            Kind::Nam => format!(
+                "“{}” has no classic (A1) NAM models; Haze plays A1 WaveNet and LSTM captures",
+                credit.title
+            ),
         });
     }
     let mut files = vec![];
     for (i, m) in list.iter().enumerate() {
-        let (Some(name), Some(url)) = (m["name"].as_str(), m["model_url"].as_str()) else { continue };
+        let (Some(name), Some(url)) = (m["name"].as_str(), m["model_url"].as_str()) else {
+            continue;
+        };
         say(format!("TONE3000: {} ({}/{})", name, i + 1, list.len()));
-        let r = a.get(url).set("Authorization", &format!("Bearer {token}")).call().map_err(http_err)?;
+        let r = a
+            .get(url)
+            .set("Authorization", &format!("Bearer {token}"))
+            .call()
+            .map_err(http_err)?;
         let mut bytes = vec![];
-        r.into_reader().take(MAX_FILE).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        r.into_reader()
+            .take(MAX_FILE)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
         let stem = name.trim_end_matches(".wav").trim_end_matches(".nam");
         // NAM sizes (standard / lite / feather / nano) share the model name: keep them apart
-        let stem = match m["size"].as_str().filter(|z| kind == Kind::Nam && !z.is_empty() && !stem.to_lowercase().contains(z)) {
+        let stem = match m["size"]
+            .as_str()
+            .filter(|z| kind == Kind::Nam && !z.is_empty() && !stem.to_lowercase().contains(z))
+        {
             Some(z) => format!("{stem} ({z})"),
             None => stem.to_string(),
         };
@@ -465,7 +558,11 @@ pub fn pick(dir: &Path, client_id: &str, kind: Kind, say: &dyn Fn(String)) -> Re
         }
     }
     if files.is_empty() {
-        return Err(format!("“{}”: no usable .{} files among its files", credit.title, kind.ext()));
+        return Err(format!(
+            "“{}”: no usable .{} files among its files",
+            credit.title,
+            kind.ext()
+        ));
     }
     Ok(Picked { files, credit })
 }
@@ -477,17 +574,26 @@ mod tests {
     #[test]
     fn pkce_rfc7636_vector() {
         // RFC 7636 appendix B
-        assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(
+            challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
     }
 
     #[test]
     fn authorize_url_is_encoded() {
         let n = authorize_url("pk_1", "abc", "s", Kind::Nam);
-        assert!(n.contains("format=nam&gears=amp_amp-cab&architecture=1") && !n.contains("format=ir"));
+        assert!(
+            n.contains("format=nam&gears=amp_amp-cab&architecture=1") && !n.contains("format=ir")
+        );
         let u = authorize_url("pk_1", "abc", "s/t", Kind::Ir);
         assert!(u.starts_with("https://www.tone3000.com/api/v1/oauth/authorize?client_id=pk_1&"));
         assert!(u.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A47823%2Ftone3000"));
-        assert!(u.contains("state=s%2Ft") && u.contains("prompt=select_tone") && u.contains("format=ir"));
+        assert!(
+            u.contains("state=s%2Ft")
+                && u.contains("prompt=select_tone")
+                && u.contains("format=ir")
+        );
     }
 
     /// Network: the TLS stack reaches the API and an error body is read (`--ignored` to run).
@@ -502,10 +608,14 @@ mod tests {
     fn key_file_roundtrip() {
         let d = std::env::temp_dir().join(format!("haze-t3k-key-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        assert!(save_key(&d, "t3k_cs_secret").unwrap_err().contains("secret"));
+        assert!(save_key(&d, "t3k_cs_secret")
+            .unwrap_err()
+            .contains("secret"));
         assert!(save_key(&d, "two words").is_err());
         assert_eq!(save_key(&d, "  \"pk_abc123\" ").unwrap(), "pk_abc123");
-        if std::env::var_os("HAZE_T3K_CLIENT_ID").is_none() && option_env!("HAZE_T3K_CLIENT_ID").is_none() {
+        if std::env::var_os("HAZE_T3K_CLIENT_ID").is_none()
+            && option_env!("HAZE_T3K_CLIENT_ID").is_none()
+        {
             assert_eq!(client_id(&d).as_deref(), Some("pk_abc123"));
         }
         let _ = std::fs::remove_dir_all(&d);
@@ -557,11 +667,24 @@ mod tests {
         assert_eq!(p.file_name().unwrap(), "Mesa 4x12 - SM57_ cap_edge.wav");
         assert_eq!(credit(&p), Some(c.clone()));
         // same bytes again: same file
-        assert_eq!(store(&d, &safe("Mesa 4x12 - SM57: cap/edge"), &wav, &c).unwrap(), p);
+        assert_eq!(
+            store(&d, &safe("Mesa 4x12 - SM57: cap/edge"), &wav, &c).unwrap(),
+            p
+        );
         assert!(store(&d, "x", b"<html>not found</html>", &c).is_err());
         // a .nam must be a model Haze can play; its note keeps the gear
-        let amp = Credit { gear: "amp-cab".into(), ..c.clone() };
-        assert!(store_kind(&d, "bad", b"{\"architecture\":\"ConvNet\"}", &amp, Kind::Nam).is_err());
+        let amp = Credit {
+            gear: "amp-cab".into(),
+            ..c.clone()
+        };
+        assert!(store_kind(
+            &d,
+            "bad",
+            b"{\"architecture\":\"ConvNet\"}",
+            &amp,
+            Kind::Nam
+        )
+        .is_err());
         let nam = haze_dsp::nam::synth_wavenet(4, 1);
         let p = store_kind(&d, "Plexi - nano", nam.as_bytes(), &amp, Kind::Nam).unwrap();
         assert_eq!(p.file_name().unwrap(), "Plexi - nano.nam");

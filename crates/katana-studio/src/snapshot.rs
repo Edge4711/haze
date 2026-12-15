@@ -2,9 +2,11 @@
 //! renderer the window uses. Visual regression proof without touching the desktop.
 
 use crate::MainWindow;
-use slint::ComponentHandle;
-use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
+use slint::platform::software_renderer::{
+    MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
+};
 use slint::platform::{Platform, WindowAdapter};
+use slint::ComponentHandle;
 use slint::PhysicalSize;
 use std::rc::Rc;
 
@@ -16,7 +18,14 @@ impl Platform for Offscreen {
     }
 }
 
-pub fn render(lib: katana_core::Library, out: &str, tab: i32, hover: Option<(f32, f32)>, w: u32, h: u32) {
+pub fn render(
+    lib: katana_core::Library,
+    out: &str,
+    tab: i32,
+    hover: Option<(f32, f32)>,
+    w: u32,
+    h: u32,
+) {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Offscreen(window.clone()))).expect("platform");
     window.set_size(PhysicalSize::new(w, h));
@@ -29,15 +38,22 @@ pub fn render(lib: katana_core::Library, out: &str, tab: i32, hover: Option<(f32
         let v: Vec<crate::Slot> = names
             .iter()
             .enumerate()
-            .map(|(i, l)| crate::Slot { label: (*l).into(), name: format!("Channel {l}").into(), current: i == 0 })
+            .map(|(i, l)| crate::Slot {
+                label: (*l).into(),
+                name: format!("Channel {l}").into(),
+                current: i == 0,
+            })
             .collect();
         ui.set_slots(slint::ModelRc::new(slint::VecModel::from(v)));
         ui.set_connected(true);
     }
     if tab >= 0 {
         ui.invoke_pedal_clicked(tab); // open the inspector of pedal #tab
-        // HAZE_SECTION=n: its n-th tab (Amp: Amp, Cabinet, Solo FX, Contour, Global)
-        if let Some(sec) = std::env::var("HAZE_SECTION").ok().and_then(|v| v.parse().ok()) {
+                                      // HAZE_SECTION=n: its n-th tab (Amp: Amp, Cabinet, Solo FX, Contour, Global)
+        if let Some(sec) = std::env::var("HAZE_SECTION")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
             ui.invoke_insp_section_picked(sec);
         }
     }
@@ -59,7 +75,11 @@ pub fn render(lib: katana_core::Library, out: &str, tab: i32, hover: Option<(f32
         let v: Vec<crate::TunerString> = ["E", "A", "D", "G", "B", "E"]
             .iter()
             .enumerate()
-            .map(|(i, n)| crate::TunerString { note: (*n).into(), active: i == 1, tuned: i == 0 })
+            .map(|(i, n)| crate::TunerString {
+                note: (*n).into(),
+                active: i == 1,
+                tuned: i == 0,
+            })
             .collect();
         ui.set_tuner_strings(slint::ModelRc::new(slint::VecModel::from(v)));
     }
@@ -92,22 +112,34 @@ pub fn render(lib: katana_core::Library, out: &str, tab: i32, hover: Option<(f32
         }
     }
     // HAZE_PRACTICE_TAB=n: Practice page tab (0 Drums, 1 Looper, 2 Trainer, 3 Mixer, 4 Sound)
-    if let Some(t) = std::env::var("HAZE_PRACTICE_TAB").ok().and_then(|v| v.parse().ok()) {
+    if let Some(t) = std::env::var("HAZE_PRACTICE_TAB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         ui.invoke_practice_tab_picked(t);
     }
     if std::env::var_os("HAZE_PICKER").is_some() {
         ui.set_show_picker(true);
     }
     // HAZE_LIVE=n: stage view, n songs stepped in (0 = nothing selected yet)
-    if let Some(n) = std::env::var("HAZE_LIVE").ok().and_then(|v| v.parse::<i32>().ok()) {
+    if let Some(n) = std::env::var("HAZE_LIVE")
+        .ok()
+        .and_then(|v| v.parse::<i32>().ok())
+    {
         ui.set_live_open(true);
         for _ in 0..n {
             ui.invoke_tone_step(1);
         }
     }
     // HAZE_SCALE=125: interface size (same event the settings dispatch)
-    if let Some(z) = std::env::var("HAZE_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
-        ui.window().dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: z / 100.0 });
+    if let Some(z) = std::env::var("HAZE_SCALE")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+                scale_factor: z / 100.0,
+            });
     }
     // HAZE_IR_LIB=1: IR library window, =2: its Amps tab
     if let Ok(v) = std::env::var("HAZE_IR_LIB") {
@@ -129,7 +161,9 @@ pub fn render(lib: katana_core::Library, out: &str, tab: i32, hover: Option<(f32
         // first frame so the item tree has geometry, then move the pointer over it
         slint::platform::update_timers_and_animations();
         window.draw_if_needed(|_| {});
-        window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(x, y),
+        });
     }
     // HAZE_CLICK=x,y: one left click (logical px) after the first frame, e.g. to open a menu
     if let Some((x, y)) = std::env::var("HAZE_CLICK").ok().and_then(|v| {
@@ -141,8 +175,14 @@ pub fn render(lib: katana_core::Library, out: &str, tab: i32, hover: Option<(f32
         window.draw_if_needed(|_| {});
         let position = slint::LogicalPosition::new(x, y);
         window.dispatch_event(WindowEvent::PointerMoved { position });
-        window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
-        window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
     }
     let mut buf = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
     for _ in 0..4 {
@@ -153,9 +193,15 @@ pub fn render(lib: katana_core::Library, out: &str, tab: i32, hover: Option<(f32
             r.render(&mut buf, w as usize);
         });
     }
-    let rgba: Vec<u8> = buf.iter().flat_map(|p| [p.red, p.green, p.blue, 255]).collect();
+    let rgba: Vec<u8> = buf
+        .iter()
+        .flat_map(|p| [p.red, p.green, p.blue, 255])
+        .collect();
     std::fs::write(out, png(w, h, &rgba)).expect("write png");
-    let lit = rgba.chunks(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 60).count();
+    let lit = rgba
+        .chunks(4)
+        .filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 60)
+        .count();
     println!("{out}: {w}x{h}, non-background pixels: {lit}");
 }
 
@@ -166,7 +212,11 @@ pub(crate) fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
         for &b in data {
             c ^= b as u32;
             for _ in 0..8 {
-                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+                c = if c & 1 != 0 {
+                    0xedb8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
             }
         }
         !c

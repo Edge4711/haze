@@ -81,7 +81,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Add tags and mark as favorite if desired
     lib.update_tone(&id, |t| {
-        t.tags = vec!["clean".into(), "vintage".into(), "live".into(), "ballad".into()];
+        t.tags = vec![
+            "clean".into(),
+            "vintage".into(),
+            "live".into(),
+            "ballad".into(),
+        ];
         t.memo = memo.into();
     })?;
 

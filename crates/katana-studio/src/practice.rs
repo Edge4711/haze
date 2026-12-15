@@ -16,7 +16,14 @@ use std::rc::Rc;
 /// Mixer channels: guitar, loop, drum bus, then the kit's groups.
 pub const CHANNELS: usize = 3 + KIT_GROUPS.len();
 const BUS: [&str; 3] = ["Guitar", "Loop", "Drums"];
-const KIT_P: [P; 6] = [P::DrumKickLv, P::DrumSnareLv, P::DrumHatLv, P::DrumCymLv, P::DrumTomLv, P::DrumClickLv];
+const KIT_P: [P; 6] = [
+    P::DrumKickLv,
+    P::DrumSnareLv,
+    P::DrumHatLv,
+    P::DrumCymLv,
+    P::DrumTomLv,
+    P::DrumClickLv,
+];
 /// fader position of 0 dB
 pub const UNITY: i32 = 71;
 pub const USER_SLOTS: usize = 4;
@@ -131,8 +138,13 @@ fn list<T: std::str::FromStr>(v: &str) -> impl Iterator<Item = T> + '_ {
 impl PracticeCfg {
     pub fn load(root: &Path) -> Self {
         let mut c = PracticeCfg::default();
-        for l in std::fs::read_to_string(root.join("practice.conf")).unwrap_or_default().lines() {
-            let Some((k, v)) = l.split_once('=') else { continue };
+        for l in std::fs::read_to_string(root.join("practice.conf"))
+            .unwrap_or_default()
+            .lines()
+        {
+            let Some((k, v)) = l.split_once('=') else {
+                continue;
+            };
             let n = v.parse::<i32>().ok();
             match (k, n) {
                 ("bpm", Some(n)) => c.bpm = n.clamp(40, 240),
@@ -154,12 +166,24 @@ impl PracticeCfg {
                 ("tab", Some(n)) => c.tab = n.clamp(0, TABS - 1),
                 ("ir", _) => c.ir = v.trim().to_string(),
                 ("nam", _) => c.nam = v.trim().to_string(),
-                ("mix", _) => list::<i32>(v).take(CHANNELS).enumerate().for_each(|(i, x)| c.mix[i] = x.clamp(0, 100)),
-                ("mute", _) => list::<i32>(v).take(CHANNELS).enumerate().for_each(|(i, x)| c.mute[i] = x != 0),
-                ("ulen", _) => list::<i32>(v).take(USER_SLOTS).enumerate().for_each(|(i, x)| c.ulen[i] = if x <= 12 { 12 } else { 16 }),
+                ("mix", _) => list::<i32>(v)
+                    .take(CHANNELS)
+                    .enumerate()
+                    .for_each(|(i, x)| c.mix[i] = x.clamp(0, 100)),
+                ("mute", _) => list::<i32>(v)
+                    .take(CHANNELS)
+                    .enumerate()
+                    .for_each(|(i, x)| c.mute[i] = x != 0),
+                ("ulen", _) => list::<i32>(v)
+                    .take(USER_SLOTS)
+                    .enumerate()
+                    .for_each(|(i, x)| c.ulen[i] = if x <= 12 { 12 } else { 16 }),
                 (k, _) if k.len() == 2 && k.starts_with('u') => {
                     if let Some(u) = k[1..].parse::<usize>().ok().filter(|u| *u < USER_SLOTS) {
-                        let rows: Vec<u32> = v.split(',').filter_map(|x| u32::from_str_radix(x.trim(), 16).ok()).collect();
+                        let rows: Vec<u32> = v
+                            .split(',')
+                            .filter_map(|x| u32::from_str_radix(x.trim(), 16).ok())
+                            .collect();
                         if rows.len() == 8 {
                             c.users[u].copy_from_slice(&rows);
                         }
@@ -190,11 +214,23 @@ impl PracticeCfg {
         if !self.nam.is_empty() {
             txt += &format!("nam={}\n", self.nam);
         }
-        txt += &format!("mix={}\n", join(&mut self.mix.iter().map(|x| x.to_string())));
-        txt += &format!("mute={}\n", join(&mut self.mute.iter().map(|x| (*x as i32).to_string())));
-        txt += &format!("ulen={}\n", join(&mut self.ulen.iter().map(|x| x.to_string())));
+        txt += &format!(
+            "mix={}\n",
+            join(&mut self.mix.iter().map(|x| x.to_string()))
+        );
+        txt += &format!(
+            "mute={}\n",
+            join(&mut self.mute.iter().map(|x| (*x as i32).to_string()))
+        );
+        txt += &format!(
+            "ulen={}\n",
+            join(&mut self.ulen.iter().map(|x| x.to_string()))
+        );
         for (u, rows) in self.users.iter().enumerate() {
-            txt += &format!("u{u}={}\n", join(&mut rows.iter().map(|r| format!("{r:08x}"))));
+            txt += &format!(
+                "u{u}={}\n",
+                join(&mut rows.iter().map(|r| format!("{r:08x}")))
+            );
         }
         txt += &format!("tab={}\n", self.tab);
         let _ = std::fs::write(root.join("practice.conf"), txt);
@@ -206,7 +242,11 @@ impl PracticeCfg {
 
     /// (steps in a bar, steps per beat lamp, steps per accent group)
     pub fn shape(&self) -> (usize, usize, usize) {
-        dp::bar_shape(self.pattern as usize, self.sig as usize, self.ulen[self.slot] as usize)
+        dp::bar_shape(
+            self.pattern as usize,
+            self.sig as usize,
+            self.ulen[self.slot] as usize,
+        )
     }
 
     /// The grid as it plays: packed rows and bar length.
@@ -269,7 +309,10 @@ impl PracticeCfg {
             d.set(k, v);
         }
         for i in 0..CHANNELS {
-            d.set(ch_param(i), if self.mute[i] { 0.0 } else { gain(self.mix[i]) });
+            d.set(
+                ch_param(i),
+                if self.mute[i] { 0.0 } else { gain(self.mix[i]) },
+            );
         }
         for (r, row) in self.users[self.slot].iter().enumerate() {
             d.set_raw(P::DrumUser0, r, *row);
@@ -310,26 +353,58 @@ pub struct PracticeUi {
 
 impl PracticeUi {
     pub fn new(ui: &MainWindow) -> Self {
-        let ch = |name: &str, meter: bool| MixCh { name: s(name), pos: 0.71, db: s("0.0"), peak: 0.0, mute: false, meter };
-        let bus = Rc::new(VecModel::from(BUS.iter().map(|n| ch(n, true)).collect::<Vec<_>>()));
-        let kit = Rc::new(VecModel::from(KIT_GROUPS.iter().map(|n| ch(n, false)).collect::<Vec<_>>()));
-        let rows = Rc::new(VecModel::from(
-            USER_ROWS.iter().map(|n| DrumRow { name: s(n), cells: ModelRc::new(VecModel::from(vec![0; 16])) }).collect::<Vec<_>>(),
+        let ch = |name: &str, meter: bool| MixCh {
+            name: s(name),
+            pos: 0.71,
+            db: s("0.0"),
+            peak: 0.0,
+            mute: false,
+            meter,
+        };
+        let bus = Rc::new(VecModel::from(
+            BUS.iter().map(|n| ch(n, true)).collect::<Vec<_>>(),
         ));
-        let names = |r: std::ops::Range<usize>| ModelRc::new(VecModel::from(PATTERNS[r].iter().map(|p| s(p)).collect::<Vec<_>>()));
+        let kit = Rc::new(VecModel::from(
+            KIT_GROUPS.iter().map(|n| ch(n, false)).collect::<Vec<_>>(),
+        ));
+        let rows = Rc::new(VecModel::from(
+            USER_ROWS
+                .iter()
+                .map(|n| DrumRow {
+                    name: s(n),
+                    cells: ModelRc::new(VecModel::from(vec![0; 16])),
+                })
+                .collect::<Vec<_>>(),
+        ));
+        let names = |r: std::ops::Range<usize>| {
+            ModelRc::new(VecModel::from(
+                PATTERNS[r].iter().map(|p| s(p)).collect::<Vec<_>>(),
+            ))
+        };
         ui.set_groove_names(names(0..8));
         ui.set_groove_names_b(names(8..PATTERNS.len()));
         ui.set_mix_bus(ModelRc::from(bus.clone()));
         ui.set_mix_kit(ModelRc::from(kit.clone()));
         ui.set_drum_rows(ModelRc::from(rows.clone()));
-        PracticeUi { bus, kit, rows, shown: [0.0; 3] }
+        PracticeUi {
+            bus,
+            kit,
+            rows,
+            shown: [0.0; 3],
+        }
     }
 
     /// Fader positions, dB texts, mutes and the grid of the groove that plays.
     pub fn show(&self, c: &PracticeCfg) {
         for i in 0..CHANNELS {
-            let (m, k) = if i < 3 { (&self.bus, i) } else { (&self.kit, i - 3) };
-            let Some(mut row) = m.row_data(k) else { continue };
+            let (m, k) = if i < 3 {
+                (&self.bus, i)
+            } else {
+                (&self.kit, i - 3)
+            };
+            let Some(mut row) = m.row_data(k) else {
+                continue;
+            };
             let (pos, db) = (c.mix[i] as f32 / 100.0, s(db_text(c.mix[i])));
             if row.pos != pos || row.db != db || row.mute != c.mute[i] {
                 (row.pos, row.db, row.mute) = (pos, db, c.mute[i]);
@@ -338,11 +413,23 @@ impl PracticeUi {
         }
         let (grid, len) = c.grid();
         for (r, bits) in grid.iter().enumerate() {
-            let Some(row) = self.rows.row_data(r) else { continue };
+            let Some(row) = self.rows.row_data(r) else {
+                continue;
+            };
             let cells: Vec<i32> = (0..len).map(|st| dp::row_cell(*bits, st) as i32).collect();
-            let same = row.cells.row_count() == cells.len() && cells.iter().enumerate().all(|(i, v)| row.cells.row_data(i) == Some(*v));
+            let same = row.cells.row_count() == cells.len()
+                && cells
+                    .iter()
+                    .enumerate()
+                    .all(|(i, v)| row.cells.row_data(i) == Some(*v));
             if !same {
-                self.rows.set_row_data(r, DrumRow { name: row.name, cells: ModelRc::new(VecModel::from(cells)) });
+                self.rows.set_row_data(
+                    r,
+                    DrumRow {
+                        name: row.name,
+                        cells: ModelRc::new(VecModel::from(cells)),
+                    },
+                );
             }
         }
     }
@@ -350,7 +437,11 @@ impl PracticeUi {
     /// Mixer meters at 30 Hz: instant rise, ~300 ms fall, writes only when a bar moves. The
     /// peaks are always taken (so they do not pile up), drawn only while the Mixer tab shows.
     pub fn meters(&mut self, m: &Meters, visible: bool) {
-        let peaks = [Meters::take_peak(&m.gtr_peak), Meters::take_peak(&m.loop_peak), Meters::take_peak(&m.drum_peak)];
+        let peaks = [
+            Meters::take_peak(&m.gtr_peak),
+            Meters::take_peak(&m.loop_peak),
+            Meters::take_peak(&m.drum_peak),
+        ];
         if !visible {
             // drop the bars once, so a tab shown later does not start from stale peaks
             for i in 0..3 {
@@ -365,9 +456,19 @@ impl PracticeUi {
             return;
         }
         for (i, p) in peaks.into_iter().enumerate() {
-            let pos = if p > 1e-6 { ((20.0 * p.log10() + 60.0) / 60.0).clamp(0.0, 1.0) } else { 0.0 };
+            let pos = if p > 1e-6 {
+                ((20.0 * p.log10() + 60.0) / 60.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             let cur = self.shown[i];
-            let next = if pos > cur { pos } else if cur < 0.01 { 0.0 } else { (cur - 0.025).max(pos) };
+            let next = if pos > cur {
+                pos
+            } else if cur < 0.01 {
+                0.0
+            } else {
+                (cur - 0.025).max(pos)
+            };
             if (next - cur).abs() > 0.004 || (next == 0.0 && cur != 0.0) {
                 self.shown[i] = next;
                 if let Some(mut row) = self.bus.row_data(i) {
@@ -386,7 +487,10 @@ mod tests {
     #[test]
     fn fader_law() {
         assert!((20.0 * gain(UNITY).log10()).abs() < 0.05, "71 is 0 dB");
-        assert!((20.0 * gain(100).log10() - 5.95).abs() < 0.05, "full throw +6 dB");
+        assert!(
+            (20.0 * gain(100).log10() - 5.95).abs() < 0.05,
+            "full throw +6 dB"
+        );
         assert_eq!(gain(0), 0.0);
         assert_eq!(db_text(0), "−∞");
         assert_eq!(db_text(UNITY), "0.0");
@@ -416,7 +520,10 @@ mod tests {
 
     #[test]
     fn editing_a_preset_copies_it_first() {
-        let mut c = PracticeCfg { pattern: 8, ..PracticeCfg::default() };
+        let mut c = PracticeCfg {
+            pattern: 8,
+            ..PracticeCfg::default()
+        };
         c.cell(0, 0, 0);
         assert_eq!(c.pattern, 8, "presets are read-only");
         c.slot = 3;
@@ -424,6 +531,8 @@ mod tests {
         assert!(c.user());
         assert_eq!(c.users[3], dp::groove_rows(8, 0).0);
         // disco: kick on every beat
-        assert!((0..16).step_by(4).all(|s| dp::row_cell(c.users[3][0], s) > 0));
+        assert!((0..16)
+            .step_by(4)
+            .all(|s| dp::row_cell(c.users[3][0], s) > 0));
     }
 }

@@ -68,7 +68,15 @@ impl Comp {
         }
     }
 
-    pub fn set(&mut self, thresh_db: f32, ratio: f32, attack_ms: f32, release_ms: f32, makeup_db: f32, tone_db: f32) {
+    pub fn set(
+        &mut self,
+        thresh_db: f32,
+        ratio: f32,
+        attack_ms: f32,
+        release_ms: f32,
+        makeup_db: f32,
+        tone_db: f32,
+    ) {
         let k = [thresh_db, ratio, attack_ms, release_ms, makeup_db, tone_db];
         if k == self.key {
             return;
@@ -144,7 +152,17 @@ pub struct EqSlot {
 
 impl EqSlot {
     pub fn new(fs: f32) -> Self {
-        EqSlot { fs, f: [Biquad::new(); EQ_N], n: 0, level: 1.0, kind: -1, key: [f32::NAN; 11], cur: [f32::NAN; 11], level_s: 1.0, n_tick: 0 }
+        EqSlot {
+            fs,
+            f: [Biquad::new(); EQ_N],
+            n: 0,
+            level: 1.0,
+            kind: -1,
+            key: [f32::NAN; 11],
+            cur: [f32::NAN; 11],
+            level_s: 1.0,
+            n_tick: 0,
+        }
     }
 
     pub fn set(&mut self, kind: i32, v: &[f32; 11]) {
@@ -175,7 +193,11 @@ impl EqSlot {
             }
             // cut filters switch between "flat" (0) and a frequency: no glide through 0 Hz
             let snap = self.kind == 0 && (i == 0 || i == 9) && (c <= 0.0 || t <= 0.0);
-            let n = if snap || (t - c).abs() < 1e-3 * t.abs().max(1.0) { t } else { c + (t - c) * k };
+            let n = if snap || (t - c).abs() < 1e-3 * t.abs().max(1.0) {
+                t
+            } else {
+                c + (t - c) * k
+            };
             self.cur[i] = n;
             moved = true;
         }
@@ -190,7 +212,12 @@ impl EqSlot {
         let top = 0.45 * fs;
         if kind == 1 {
             for (i, f) in self.f.iter_mut().enumerate() {
-                f.peak((31.25 * 2f32.powi(i as i32)).min(top), 1.4, v[i].clamp(-24.0, 24.0), fs);
+                f.peak(
+                    (31.25 * 2f32.powi(i as i32)).min(top),
+                    1.4,
+                    v[i].clamp(-24.0, 24.0),
+                    fs,
+                );
             }
             self.n = 10;
         } else {
@@ -203,8 +230,18 @@ impl EqSlot {
                 identity(hp2, fs);
             }
             ls.low_shelf(120.0, v[1].clamp(-20.0, 20.0), fs);
-            lm.peak(v[2].clamp(20.0, top), v[3].clamp(0.3, 16.0), v[4].clamp(-20.0, 20.0), fs);
-            hm.peak(v[5].clamp(20.0, top), v[6].clamp(0.3, 16.0), v[7].clamp(-20.0, 20.0), fs);
+            lm.peak(
+                v[2].clamp(20.0, top),
+                v[3].clamp(0.3, 16.0),
+                v[4].clamp(-20.0, 20.0),
+                fs,
+            );
+            hm.peak(
+                v[5].clamp(20.0, top),
+                v[6].clamp(0.3, 16.0),
+                v[7].clamp(-20.0, 20.0),
+                fs,
+            );
             hs.high_shelf(6000.0, v[8].clamp(-20.0, 20.0), fs);
             if v[9] > 0.0 && v[9] < top {
                 lp1.lowpass(v[9], 0.541, fs);
@@ -329,7 +366,17 @@ impl Echo {
 
     /// `fb` 0..1 of the Katana range, `wet` / `direct` linear (1 = unity).
     #[inline]
-    pub fn tick(&mut self, l: f32, r: f32, ms: f32, fb: f32, wet: f32, direct: f32, mod_hz: f32, mod_depth: f32) -> (f32, f32) {
+    pub fn tick(
+        &mut self,
+        l: f32,
+        r: f32,
+        ms: f32,
+        fb: f32,
+        wet: f32,
+        direct: f32,
+        mod_hz: f32,
+        mod_depth: f32,
+    ) -> (f32, f32) {
         let fs = self.fs;
         let want = ms.clamp(1.0, 2000.0) * 0.001 * fs;
         if !self.primed {
@@ -346,25 +393,37 @@ impl Echo {
             TAPE => {
                 self.ph_slow = (self.ph_slow + 0.55 / fs).fract();
                 self.ph_fast = (self.ph_fast + 6.5 / fs).fract();
-                let m = 0.0005 * fs * (self.ph_slow * TAU).sin() + 0.00005 * fs * (self.ph_fast * TAU).sin();
+                let m = 0.0005 * fs * (self.ph_slow * TAU).sin()
+                    + 0.00005 * fs * (self.ph_fast * TAU).sin();
                 (m, m)
             }
             ANALOG | SDE => {
-                self.ph_slow = (self.ph_slow + if self.ty == ANALOG { 0.3 } else { 0.45 } / fs).fract();
+                self.ph_slow =
+                    (self.ph_slow + if self.ty == ANALOG { 0.3 } else { 0.45 } / fs).fract();
                 let a = if self.ty == ANALOG { 0.0003 } else { 0.00015 } * fs;
-                (a * (self.ph_slow * TAU).sin(), a * ((self.ph_slow + 0.25) * TAU).sin())
+                (
+                    a * (self.ph_slow * TAU).sin(),
+                    a * ((self.ph_slow + 0.25) * TAU).sin(),
+                )
             }
             MODULATE => {
                 self.ph_slow = (self.ph_slow + mod_hz.clamp(0.05, 10.0) / fs).fract();
                 let a = 0.003 * fs * mod_depth.clamp(0.0, 1.0);
-                (a * (1.0 + (self.ph_slow * TAU).sin()), a * (1.0 + ((self.ph_slow + 0.25) * TAU).sin()))
+                (
+                    a * (1.0 + (self.ph_slow * TAU).sin()),
+                    a * (1.0 + ((self.ph_slow + 0.25) * TAU).sin()),
+                )
             }
             _ => (0.0, 0.0),
         };
         let dl = self.l.read(n + ml);
         // STEREO: the right side a touch longer, so the repeats spread instead of stacking
         let dr = self.r.read(if self.ty == 2 { n * 1.012 } else { n } + mr);
-        let (wl, wr) = if self.ty == 1 { ((l + r) * 0.5 + dr * fb, dl * fb) } else { (l + dl * fb, r + dr * fb) };
+        let (wl, wr) = if self.ty == 1 {
+            ((l + r) * 0.5 + dr * fb, dl * fb)
+        } else {
+            (l + dl * fb, r + dr * fb)
+        };
         let (wl, wr) = (self.color(0, wl), self.color(1, wr));
         self.l.push(flush(wl));
         self.r.push(flush(wr));
@@ -404,14 +463,22 @@ impl Echo {
 // ------------------------------------------------------------------ reverb
 
 /// Katana reverb types (`PRM_REVERB_TYPE` codes) the engine voices; 0 plays ROOM, 2 HALL.
-pub const REVERB_TYPES: [(i32, &str); 5] = [(1, "Room"), (3, "Hall"), (4, "Plate"), (5, "Spring"), (6, "Modulate")];
+pub const REVERB_TYPES: [(i32, &str); 5] = [
+    (1, "Room"),
+    (3, "Hall"),
+    (4, "Plate"),
+    (5, "Spring"),
+    (6, "Modulate"),
+];
 
 const FDN_N: usize = 8;
 /// Line lengths at 48 kHz before the type's scale. A quarter longer than they were: 12 % more
 /// total delay means more modes per Hz, so they overlap instead of ringing one by one
 /// (measured: the strongest 1 % of a room tail's spectrum held 11.5 % of its energy, 7.8 %
 /// now; white noise holds 5.5 %)
-const FDN_LEN: [f32; FDN_N] = [1277.0, 1637.0, 1901.0, 2221.0, 2551.0, 2879.0, 3229.0, 3583.0];
+const FDN_LEN: [f32; FDN_N] = [
+    1277.0, 1637.0, 1901.0, 2221.0, 2551.0, 2879.0, 3229.0, 3583.0,
+];
 const DIFF_LEN: [f32; 4] = [142.0, 107.0, 379.0, 277.0];
 /// input polarity per line: decorrelates the lines from the first Hadamard row
 const INJ_SIGN: [f32; FDN_N] = [1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0, -1.0];
@@ -462,12 +529,16 @@ impl Verb {
         let k = fs / 48000.0;
         Verb {
             fs,
-            lines: std::array::from_fn(|i| DelayLine::new((FDN_LEN[i] * MAX_SCALE * k) as usize + 64)),
+            lines: std::array::from_fn(|i| {
+                DelayLine::new((FDN_LEN[i] * MAX_SCALE * k) as usize + 64)
+            }),
             len: [1.0; FDN_N],
             g: [0.0; FDN_N],
             damp: [0.0; FDN_N],
             damp_a: 0.0,
-            diff: std::array::from_fn(|i| DelayLine::new((DIFF_LEN[i] * MAX_SCALE * k) as usize + 4)),
+            diff: std::array::from_fn(|i| {
+                DelayLine::new((DIFF_LEN[i] * MAX_SCALE * k) as usize + 4)
+            }),
             diff_len: std::array::from_fn(|i| (DIFF_LEN[i] * k).round()),
             diff_g: 0.6,
             pre_l: DelayLine::new((0.52 * fs) as usize),
@@ -493,7 +564,12 @@ impl Verb {
         self.pre_l.clear();
         self.pre_r.clear();
         self.damp = [0.0; FDN_N];
-        for b in self.chirp.iter_mut().chain(self.cut_l.iter_mut()).chain(self.cut_r.iter_mut()) {
+        for b in self
+            .chirp
+            .iter_mut()
+            .chain(self.cut_l.iter_mut())
+            .chain(self.cut_r.iter_mut())
+        {
             b.reset();
         }
     }
@@ -537,7 +613,8 @@ impl Verb {
         self.depth = swing * k;
         self.damp_a = (-TAU * damp_hz * DAMP_K / fs).exp();
         let plate = ty == 4;
-        self.diff_g = (0.35 + 0.35 * density.clamp(0.0, 1.0) + if plate { 0.05 } else { 0.0 }).min(0.75);
+        self.diff_g =
+            (0.35 + 0.35 * density.clamp(0.0, 1.0) + if plate { 0.05 } else { 0.0 }).min(0.75);
         for c in &mut self.chirp {
             c.allpass(1700.0, 0.35, fs);
         }

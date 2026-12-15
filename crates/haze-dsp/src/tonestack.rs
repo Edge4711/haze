@@ -36,13 +36,45 @@ pub struct StackParts {
 }
 
 /// Blackface Fender (AB763 Twin / Deluxe Reverb): scooped, glassy.
-pub const FENDER_BF: StackParts = StackParts { r1: 250e3, r2: 250e3, r3: 10e3, r4: 100e3, c1: 250e-12, c2: 100e-9, c3: 47e-9 };
+pub const FENDER_BF: StackParts = StackParts {
+    r1: 250e3,
+    r2: 250e3,
+    r3: 10e3,
+    r4: 100e3,
+    c1: 250e-12,
+    c2: 100e-9,
+    c3: 47e-9,
+};
 /// Tweed Bassman 5F6A: the original, fuller mids.
-pub const BASSMAN: StackParts = StackParts { r1: 250e3, r2: 1e6, r3: 25e3, r4: 56e3, c1: 250e-12, c2: 20e-9, c3: 20e-9 };
+pub const BASSMAN: StackParts = StackParts {
+    r1: 250e3,
+    r2: 1e6,
+    r3: 25e3,
+    r4: 56e3,
+    c1: 250e-12,
+    c2: 20e-9,
+    c3: 20e-9,
+};
 /// Marshall JCM800 / Plexi: less scoop, mids forward.
-pub const MARSHALL: StackParts = StackParts { r1: 220e3, r2: 1e6, r3: 22e3, r4: 33e3, c1: 470e-12, c2: 22e-9, c3: 22e-9 };
+pub const MARSHALL: StackParts = StackParts {
+    r1: 220e3,
+    r2: 1e6,
+    r3: 22e3,
+    r4: 33e3,
+    c1: 470e-12,
+    c2: 22e-9,
+    c3: 22e-9,
+};
 /// Modern high gain (5150 / Rectifier family): tighter lows, more treble range.
-pub const MODERN: StackParts = StackParts { r1: 250e3, r2: 250e3, r3: 25e3, r4: 39e3, c1: 500e-12, c2: 22e-9, c3: 22e-9 };
+pub const MODERN: StackParts = StackParts {
+    r1: 250e3,
+    r2: 250e3,
+    r3: 25e3,
+    r4: 39e3,
+    c1: 500e-12,
+    c2: 22e-9,
+    c3: 22e-9,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct C {
@@ -61,11 +93,17 @@ impl C {
         C::new(self.re - o.re, self.im - o.im)
     }
     fn mul(self, o: C) -> C {
-        C::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
+        C::new(
+            self.re * o.re - self.im * o.im,
+            self.re * o.im + self.im * o.re,
+        )
     }
     fn div(self, o: C) -> C {
         let d = o.re * o.re + o.im * o.im;
-        C::new((self.re * o.re + self.im * o.im) / d, (self.im * o.re - self.re * o.im) / d)
+        C::new(
+            (self.re * o.re + self.im * o.im) / d,
+            (self.im * o.re - self.re * o.im) / d,
+        )
     }
     fn abs(self) -> f64 {
         self.re.hypot(self.im)
@@ -103,7 +141,14 @@ fn analog(p: &StackParts, treble: f64, bass: f64, mid: f64, s: C) -> C {
         // T: from Vin via C1, to Out via (1−t)R1
         [z, y1.add(g_top), z, z, z.sub(g_top), y1],
         // J: from X via C2, to Out via tR1, to M via bass
-        [z.sub(y2), z, y2.add(g_bot).add(gb), z.sub(gb), z.sub(g_bot), z],
+        [
+            z.sub(y2),
+            z,
+            y2.add(g_bot).add(gb),
+            z.sub(gb),
+            z.sub(g_bot),
+            z,
+        ],
         // M: from X via C3, from J via bass, to ground via middle
         [z.sub(y3), z, z.sub(gb), y3.add(gb).add(gm), z, z],
         // Out: unloaded wiper between T and J
@@ -115,7 +160,9 @@ fn analog(p: &StackParts, treble: f64, bass: f64, mid: f64, s: C) -> C {
 /// Gaussian elimination with partial pivoting on a 5×5 complex system (last column = RHS).
 fn solve5(a: &mut [[C; 6]; 5]) -> [C; 5] {
     for col in 0..5 {
-        let piv = (col..5).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs())).unwrap_or(col);
+        let piv = (col..5)
+            .max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))
+            .unwrap_or(col);
         a.swap(col, piv);
         let d = a[col][col];
         for row in col + 1..5 {
@@ -149,11 +196,19 @@ fn fit(p: &StackParts, treble: f64, bass: f64, mid: f64) -> [f64; 6] {
         let s2 = s.mul(s);
         let s3 = s2.mul(s);
         // unknown order: b1 b2 b3 a1 a2 a3; equation: b·[s s² s³] − a·[Hs Hs² Hs³] = H
-        let row = [s, s2, s3, C::default().sub(h.mul(s)), C::default().sub(h.mul(s2)), C::default().sub(h.mul(s3))];
+        let row = [
+            s,
+            s2,
+            s3,
+            C::default().sub(h.mul(s)),
+            C::default().sub(h.mul(s2)),
+            C::default().sub(h.mul(s3)),
+        ];
         // weight each frequency by 1/|H| so the fit is relative (dB-like), not absolute
         let wgt = 1.0 / h.abs().max(1e-6);
         for part in 0..2 {
-            let r: [f64; 6] = std::array::from_fn(|i| if part == 0 { row[i].re } else { row[i].im } * wgt);
+            let r: [f64; 6] =
+                std::array::from_fn(|i| if part == 0 { row[i].re } else { row[i].im } * wgt);
             let rhs = if part == 0 { h.re } else { h.im } * wgt;
             for i in 0..6 {
                 for j in 0..6 {
@@ -168,7 +223,9 @@ fn fit(p: &StackParts, treble: f64, bass: f64, mid: f64) -> [f64; 6] {
 
 fn solve_real6(mut a: [[f64; 6]; 6], mut b: [f64; 6]) -> [f64; 6] {
     for col in 0..6 {
-        let piv = (col..6).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs())).unwrap_or(col);
+        let piv = (col..6)
+            .max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))
+            .unwrap_or(col);
         a.swap(col, piv);
         b.swap(col, piv);
         for row in col + 1..6 {
@@ -196,7 +253,11 @@ const W0: f64 = 2.0 * std::f64::consts::PI * 1000.0;
 /// Jury test for z³ + a1 z² + a2 z + a3 (all poles inside the unit circle).
 fn stable(a: &[f64; 4]) -> bool {
     let (a1, a2, a3) = (a[1], a[2], a[3]);
-    a.iter().all(|x| x.is_finite()) && a3.abs() < 1.0 && 1.0 + a1 + a2 + a3 > 0.0 && 1.0 - a1 + a2 - a3 > 0.0 && (a3 * a3 - 1.0).abs() > (a3 * a1 - a2).abs()
+    a.iter().all(|x| x.is_finite())
+        && a3.abs() < 1.0
+        && 1.0 + a1 + a2 + a3 > 0.0
+        && 1.0 - a1 + a2 - a3 > 0.0
+        && (a3 * a3 - 1.0).abs() > (a3 * a1 - a2).abs()
 }
 
 /// The stack as a digital filter (transposed direct form II, f64 state).
@@ -211,7 +272,12 @@ pub struct ToneStack {
 
 impl Default for ToneStack {
     fn default() -> Self {
-        ToneStack { b: [1.0, 0.0, 0.0, 0.0], a: [1.0, 0.0, 0.0, 0.0], z: [0.0; 3], makeup: 1.0 }
+        ToneStack {
+            b: [1.0, 0.0, 0.0, 0.0],
+            a: [1.0, 0.0, 0.0, 0.0],
+            z: [0.0; 3],
+            makeup: 1.0,
+        }
     }
 }
 
@@ -225,7 +291,12 @@ impl ToneStack {
         let (k2, k3) = (k * k, k * k * k);
         // s = K(1−z⁻¹)/(1+z⁻¹), both sides × (1+z⁻¹)³:
         //   1 → [1 3 3 1], s → K[1 1 −1 −1], s² → K²[1 −1 −1 1], s³ → K³[1 −3 3 −1]
-        let bz = [b1 * k + b2 * k2 + b3 * k3, b1 * k - b2 * k2 - 3.0 * b3 * k3, -b1 * k - b2 * k2 + 3.0 * b3 * k3, -b1 * k + b2 * k2 - b3 * k3];
+        let bz = [
+            b1 * k + b2 * k2 + b3 * k3,
+            b1 * k - b2 * k2 - 3.0 * b3 * k3,
+            -b1 * k - b2 * k2 + 3.0 * b3 * k3,
+            -b1 * k + b2 * k2 - b3 * k3,
+        ];
         let az = [
             1.0 + a1 * k + a2 * k2 + a3 * k3,
             3.0 + a1 * k - a2 * k2 - 3.0 * a3 * k3,

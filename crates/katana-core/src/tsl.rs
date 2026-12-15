@@ -36,23 +36,44 @@ pub fn parse(text: &str) -> Result<LiveSet, TslError> {
     if let Value::String(inner) = &v {
         v = serde_json::from_str(inner).map_err(|e| TslError(e.to_string()))?;
     }
-    let name = v.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-    let device = v.get("device").and_then(Value::as_str).unwrap_or("").to_string();
-    let Some(groups) = v.get("data").and_then(Value::as_array) else { return err("missing data") };
-    let cells = || groups.iter().flat_map(|g| g.as_array().into_iter().flatten());
+    let name = v
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let device = v
+        .get("device")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let Some(groups) = v.get("data").and_then(Value::as_array) else {
+        return err("missing data");
+    };
+    let cells = || {
+        groups
+            .iter()
+            .flat_map(|g| g.as_array().into_iter().flatten())
+    };
     // device names the model; a liveset without one is told apart by its block keys
     let gen3_keys = cells()
         .filter_map(|c| c.get("paramSet").and_then(Value::as_object))
         .any(|ps| ps.keys().any(|k| k.starts_with("PATCH%")));
-    let model = Model::from_tsl_device(&device).unwrap_or(if gen3_keys { Model::Gen3 } else { Model::Mk2 });
+    let model =
+        Model::from_tsl_device(&device).unwrap_or(if gen3_keys { Model::Gen3 } else { Model::Mk2 });
     let mut patches = Vec::new();
     for cell in cells() {
         {
-            let Some(ps) = cell.get("paramSet").and_then(Value::as_object) else { continue };
+            let Some(ps) = cell.get("paramSet").and_then(Value::as_object) else {
+                continue;
+            };
             let mut p = Patch::new(model);
             for (k, arr) in ps {
-                let Some(key) = k.split('%').nth(1) else { continue };
-                let Some(bi) = model.block_index(key) else { continue };
+                let Some(key) = k.split('%').nth(1) else {
+                    continue;
+                };
+                let Some(bi) = model.block_index(key) else {
+                    continue;
+                };
                 let bytes: Vec<u8> = arr
                     .as_array()
                     .into_iter()
@@ -63,13 +84,22 @@ pub fn parse(text: &str) -> Result<LiveSet, TslError> {
             }
             let memo = match cell.get("memo") {
                 Some(Value::String(s)) => s.clone(),
-                Some(Value::Object(o)) => o.get("memo").and_then(Value::as_str).unwrap_or("").to_string(),
+                Some(Value::Object(o)) => o
+                    .get("memo")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
                 _ => String::new(),
             };
             patches.push((p, memo));
         }
     }
-    Ok(LiveSet { name, device, model, patches })
+    Ok(LiveSet {
+        name,
+        device,
+        model,
+        patches,
+    })
 }
 
 /// Serialize as a `.tsl` file BTS for the patches' model can import. One model per file: the
@@ -85,7 +115,12 @@ pub fn write(name: &str, patches: &[(&Patch, &str)]) -> String {
             for (key, bytes) in p.iter_blocks() {
                 ps.insert(
                     format!("{prefix}%{key}"),
-                    Value::Array(bytes.iter().map(|b| Value::String(format!("{b:02X}"))).collect()),
+                    Value::Array(
+                        bytes
+                            .iter()
+                            .map(|b| Value::String(format!("{b:02X}")))
+                            .collect(),
+                    ),
                 );
             }
             json!({ "memo": memo, "paramSet": ps })

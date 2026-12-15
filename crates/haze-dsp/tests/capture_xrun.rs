@@ -16,9 +16,17 @@ use std::time::Duration;
 fn capture_survives_overrun() {
     let want = std::env::var("HAZE_XRUN_DEV").unwrap_or_else(|_| "default".into());
     let host = cpal::default_host();
-    let dev = host.input_devices().unwrap().find(|d| d.name().is_ok_and(|n| n == want)).unwrap_or_else(|| panic!("no input {want}"));
+    let dev = host
+        .input_devices()
+        .unwrap()
+        .find(|d| d.name().is_ok_and(|n| n == want))
+        .unwrap_or_else(|| panic!("no input {want}"));
     let sup = dev.default_input_config().unwrap();
-    let sc = cpal::StreamConfig { channels: sup.channels(), sample_rate: sup.sample_rate(), buffer_size: cpal::BufferSize::Fixed(512) };
+    let sc = cpal::StreamConfig {
+        channels: sup.channels(),
+        sample_rate: sup.sample_rate(),
+        buffer_size: cpal::BufferSize::Fixed(512),
+    };
     let calls = Arc::new(AtomicU32::new(0));
     let errs = Arc::new(AtomicU32::new(0));
     let (c, e) = (calls.clone(), errs.clone());
@@ -41,11 +49,20 @@ fn capture_survives_overrun() {
     s.play().unwrap();
     std::thread::sleep(Duration::from_millis(600));
     let before = calls.load(Ordering::Relaxed);
-    assert!(before > 20, "stream never reached the stall ({before} callbacks)");
+    assert!(
+        before > 20,
+        "stream never reached the stall ({before} callbacks)"
+    );
     std::thread::sleep(Duration::from_millis(500));
     let after = calls.load(Ordering::Relaxed);
-    eprintln!("callbacks: {before} then {after}, errors {}", errs.load(Ordering::Relaxed));
-    assert!(after > before + 10, "capture stopped after the overrun ({before} -> {after} callbacks)");
+    eprintln!(
+        "callbacks: {before} then {after}, errors {}",
+        errs.load(Ordering::Relaxed)
+    );
+    assert!(
+        after > before + 10,
+        "capture stopped after the overrun ({before} -> {after} callbacks)"
+    );
 }
 
 /// The output thread runs SCHED_FIFO (or at least nice −11) whatever niceness the launcher
@@ -60,5 +77,8 @@ fn audio_thread_gets_realtime_priority() {
     std::thread::sleep(Duration::from_millis(400));
     let rt = e.meters.rt.load(Ordering::Relaxed);
     eprintln!("audio thread scheduling bits: {rt:#06b}");
-    assert!(rt & 0b0101 != 0, "output thread kept timesharing at the launcher's niceness");
+    assert!(
+        rt & 0b0101 != 0,
+        "output thread kept timesharing at the launcher's niceness"
+    );
 }

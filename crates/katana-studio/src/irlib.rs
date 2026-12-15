@@ -25,14 +25,21 @@ fn is_wav(p: &Path) -> bool {
 /// IR files, sorted by name (case-insensitive).
 pub fn list(root: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir(root))
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && is_wav(p)).collect())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && is_wav(p))
+                .collect()
+        })
         .unwrap_or_default();
     v.sort_by_key(|p| label(p).to_lowercase());
     v
 }
 
 pub fn label(p: &Path) -> String {
-    p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    p.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Files with extension `ext` in `dir`, sorted by name (case-insensitive).
@@ -41,7 +48,9 @@ pub fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
         .map(|rd| {
             rd.flatten()
                 .map(|e| e.path())
-                .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)))
+                .filter(|p| {
+                    p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -67,19 +76,38 @@ pub const LOOSE: &str = "Single files";
 pub fn packs(dir: &Path, ext: &str) -> Vec<Pack> {
     let mut t3k: Vec<Pack> = vec![];
     let mut folders: Vec<Pack> = vec![];
-    let mut loose = Pack { title: LOOSE.into(), credit: None, items: vec![] };
+    let mut loose = Pack {
+        title: LOOSE.into(),
+        credit: None,
+        items: vec![],
+    };
     for f in files(dir, ext) {
         let name = label(&f);
         if let Some(c) = crate::t3k::credit(&f) {
-            let item = name.strip_prefix(&format!("{} - ", crate::t3k::safe(&c.title))).unwrap_or(&name).to_string();
-            match t3k.iter_mut().find(|p| p.credit.as_ref().is_some_and(|pc| pc.tone_id == c.tone_id && pc.title == c.title)) {
+            let item = name
+                .strip_prefix(&format!("{} - ", crate::t3k::safe(&c.title)))
+                .unwrap_or(&name)
+                .to_string();
+            match t3k.iter_mut().find(|p| {
+                p.credit
+                    .as_ref()
+                    .is_some_and(|pc| pc.tone_id == c.tone_id && pc.title == c.title)
+            }) {
                 Some(p) => p.items.push((f, item)),
-                None => t3k.push(Pack { title: c.title.clone(), credit: Some(c), items: vec![(f, item)] }),
+                None => t3k.push(Pack {
+                    title: c.title.clone(),
+                    credit: Some(c),
+                    items: vec![(f, item)],
+                }),
             }
         } else if let Some((pre, rest)) = name.split_once(" - ") {
             match folders.iter_mut().find(|p| p.title == pre) {
                 Some(p) => p.items.push((f.clone(), rest.to_string())),
-                None => folders.push(Pack { title: pre.to_string(), credit: None, items: vec![(f.clone(), rest.to_string())] }),
+                None => folders.push(Pack {
+                    title: pre.to_string(),
+                    credit: None,
+                    items: vec![(f.clone(), rest.to_string())],
+                }),
             }
         } else {
             loose.items.push((f, name));
@@ -102,12 +130,21 @@ pub fn fav_file(root: &Path) -> PathBuf {
 
 pub fn favourites(root: &Path) -> Vec<String> {
     std::fs::read_to_string(fav_file(root))
-        .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
+        .map(|s| {
+            s.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 fn rel(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 pub fn is_fav(favs: &[String], root: &Path, p: &Path) -> bool {
@@ -147,7 +184,11 @@ pub fn trash(root: &Path, kind: &str, pack: &Pack) -> Result<usize, String> {
             if !src.is_file() {
                 continue;
             }
-            let name = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let name = src
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
             let mut dst = to.join(&name);
             let mut k = 2;
             while dst.exists() {
@@ -156,14 +197,19 @@ pub fn trash(root: &Path, kind: &str, pack: &Pack) -> Result<usize, String> {
             }
             // same file system as the library: a rename; otherwise copy, then remove
             if std::fs::rename(&src, &dst).is_err() {
-                std::fs::copy(&src, &dst).and_then(|_| std::fs::remove_file(&src)).map_err(|e| e.to_string())?;
+                std::fs::copy(&src, &dst)
+                    .and_then(|_| std::fs::remove_file(&src))
+                    .map_err(|e| e.to_string())?;
             }
         }
         n += 1;
     }
     // stars of files that went to the trash go with them
     let favs = favourites(root);
-    let keep: Vec<&String> = favs.iter().filter(|r| !pack.items.iter().any(|(f, _)| rel(root, f) == **r)).collect();
+    let keep: Vec<&String> = favs
+        .iter()
+        .filter(|r| !pack.items.iter().any(|(f, _)| rel(root, f) == **r))
+        .collect();
     if keep.len() != favs.len() {
         let body: String = keep.iter().map(|r| format!("{r}\n")).collect();
         std::fs::write(fav_file(root), body).map_err(|e| e.to_string())?;
@@ -173,7 +219,9 @@ pub fn trash(root: &Path, kind: &str, pack: &Pack) -> Result<usize, String> {
 
 fn walk(p: &Path, out: &mut Vec<PathBuf>) {
     if p.is_dir() {
-        let mut kids: Vec<PathBuf> = std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        let mut kids: Vec<PathBuf> = std::fs::read_dir(p)
+            .map(|rd| rd.flatten().map(|e| e.path()).collect())
+            .unwrap_or_default();
         kids.sort();
         kids.iter().for_each(|k| walk(k, out));
     } else if is_wav(p) {
@@ -188,7 +236,10 @@ pub fn import(root: &Path, src: &Path) -> Result<Vec<PathBuf>, String> {
     if !src.exists() {
         return Err(format!("nie ma {}", src.display()));
     }
-    if src.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
+    if src
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("zip"))
+    {
         return Err("rozpakuj najpierw archiwum .zip i podaj folder".into());
     }
     let mut files = vec![];
@@ -212,7 +263,11 @@ pub fn import(root: &Path, src: &Path) -> Result<Vec<PathBuf>, String> {
                 continue;
             }
         }
-        let name = match f.parent().filter(|_| src.is_dir()).and_then(|p| p.file_name()) {
+        let name = match f
+            .parent()
+            .filter(|_| src.is_dir())
+            .and_then(|p| p.file_name())
+        {
             Some(folder) => format!("{} - {}", folder.to_string_lossy(), label(f)),
             None => label(f),
         };
@@ -277,7 +332,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         let d = dir(&t);
         std::fs::create_dir_all(&d).unwrap();
-        for n in ["Mesa 4x12 - SM57", "Mesa 4x12 - R121", "Vox - Blue", "lonely"] {
+        for n in [
+            "Mesa 4x12 - SM57",
+            "Mesa 4x12 - R121",
+            "Vox - Blue",
+            "lonely",
+        ] {
             wav(&d.join(format!("{n}.wav")), 0.1);
         }
         let c = crate::t3k::Credit {

@@ -26,7 +26,17 @@ use crate::filters::{db, flush, Biquad, DelayLine, Smooth};
 /// - 7 Slicer: V0 pattern 0..19, V1 steps per second, V2 effect level, V3 direct level,
 ///   V4 step length 0..1.
 /// - 8 Body: V0 low dB, V1 body (250 Hz) dB, V2 top dB, V3 level, V4 mid scoop dB.
-pub const FX_KINDS: [&str; 9] = ["Off", "Wah", "Pitch", "Slow gear", "Vibrato", "Ring mod", "Humanizer", "Slicer", "Body"];
+pub const FX_KINDS: [&str; 9] = [
+    "Off",
+    "Wah",
+    "Pitch",
+    "Slow gear",
+    "Vibrato",
+    "Ring mod",
+    "Humanizer",
+    "Slicer",
+    "Body",
+];
 
 /// Without a tuner lock, look for two similar pieces of waveform about half
 /// a grain apart. Test one lag per sample so the callback has no search spike.
@@ -47,7 +57,11 @@ impl GrainMatch {
             diff += (a - b) * (a - b);
             power += a * a + b * b;
         }
-        if power > 1e-8 { diff / power } else { 1.0 }
+        if power > 1e-8 {
+            diff / power
+        } else {
+            1.0
+        }
     }
 
     fn update(&mut self, dl: &DelayLine, fs: f32) {
@@ -105,8 +119,16 @@ impl Voice {
         let mut y = 0.0;
         for h in 0..2 {
             // a wrap: the head jumps back to the other end of the window, weight 0 here
-            let wrapped = if r >= 0.0 { ph[h] < old[h] } else { ph[h] > old[h] };
-            self.pos[h] = if wrapped { ph[h] * win } else { (self.pos[h] + r).max(0.0) };
+            let wrapped = if r >= 0.0 {
+                ph[h] < old[h]
+            } else {
+                ph[h] > old[h]
+            };
+            self.pos[h] = if wrapped {
+                ph[h] * win
+            } else {
+                (self.pos[h] + r).max(0.0)
+            };
             let w = (PI * ph[h]).sin();
             y += dl.read(pre + 1.0 + self.pos[h]) * w * w;
         }
@@ -164,12 +186,18 @@ impl Svf {
 
 /// Slicer patterns: 16 steps each, bit i = step i sounds (BOSS SL-20 style mixes).
 const SLICES: [u16; 20] = [
-    0xFFFF, 0x5555, 0x7777, 0x6DB6, 0x3333, 0xB6DB, 0x7575, 0x5B5B, 0x9249, 0xEEEE, 0x6666, 0xD5D5, 0x1111, 0xF0F0, 0xAAAA,
-    0x7B7B, 0x4924, 0xDDDD, 0xE6E6, 0x5AD6,
+    0xFFFF, 0x5555, 0x7777, 0x6DB6, 0x3333, 0xB6DB, 0x7575, 0x5B5B, 0x9249, 0xEEEE, 0x6666, 0xD5D5,
+    0x1111, 0xF0F0, 0xAAAA, 0x7B7B, 0x4924, 0xDDDD, 0xE6E6, 0x5AD6,
 ];
 
 /// Formants (F1, F2) of the vowels a e i o u.
-const VOWELS: [(f32, f32); 5] = [(730.0, 1090.0), (530.0, 1840.0), (300.0, 2250.0), (570.0, 840.0), (320.0, 870.0)];
+const VOWELS: [(f32, f32); 5] = [
+    (730.0, 1090.0),
+    (530.0, 1840.0),
+    (300.0, 2250.0),
+    (570.0, 840.0),
+    (320.0, 870.0),
+];
 
 pub struct FxUnit {
     fs: f32,
@@ -211,7 +239,10 @@ impl FxUnit {
             kind: 0,
             dl: DelayLine::new((0.35 * fs) as usize),
             v1: Voice::default(),
-            v2: Voice { ph: 0.25, ..Default::default() },
+            v2: Voice {
+                ph: 0.25,
+                ..Default::default()
+            },
             fb: 0.0,
             env: 0.0,
             env_a: 1.0 - (-1.0 / (0.002 * fs)).exp(),
@@ -277,7 +308,12 @@ impl FxUnit {
         let fs = self.fs;
         // input envelope: wah, slow gear, humanizer
         let ax = x.abs();
-        self.env += (ax - self.env) * if ax > self.env { self.env_a } else { self.env_r };
+        self.env += (ax - self.env)
+            * if ax > self.env {
+                self.env_a
+            } else {
+                self.env_r
+            };
         let n = self.tick_n;
         self.tick_n = n.wrapping_add(1);
         // pitch and vibrato write their own delay line; every other kind keeps it current, so a
@@ -290,9 +326,15 @@ impl FxUnit {
                 let pos = match v[0] as i32 {
                     0 => {
                         // −40 dBFS .. −10 dBFS of envelope sweeps the full range at max sens
-                        let e = (self.env * (1.0 + 60.0 * v[3] * v[3])).min(1.0) * v[4].max(0.05) * 1.6;
+                        let e =
+                            (self.env * (1.0 + 60.0 * v[3] * v[3])).min(1.0) * v[4].max(0.05) * 1.6;
                         let e = e.min(1.0);
-                        (if v[5] >= 0.5 { v[1] * (1.0 - e) } else { v[1] + (1.0 - v[1]) * e }).clamp(0.0, 1.0)
+                        (if v[5] >= 0.5 {
+                            v[1] * (1.0 - e)
+                        } else {
+                            v[1] + (1.0 - v[1]) * e
+                        })
+                        .clamp(0.0, 1.0)
                     }
                     1 => {
                         self.phase = (self.phase + v[3].max(0.05) / fs).fract();
@@ -315,7 +357,8 @@ impl FxUnit {
                     // the normalised band pass keeps a narrow slice of the guitar: heel down at
                     // high peak lost 22 dB. Make-up by position and Q (measured on the DI riff
                     // through the clean amp) keeps the sweep within ~3 dB of bypass
-                    self.wah_want = db(13.0 * (1.0 - pos).powf(1.3) + 7.0 * (q * 0.5).log10() - 1.0);
+                    self.wah_want =
+                        db(13.0 * (1.0 - pos).powf(1.3) + 7.0 * (q * 0.5).log10() - 1.0);
                 }
                 self.wah_g += (self.wah_want - self.wah_g) * 0.01;
                 let (lp, bp) = self.svf.tick(x);
@@ -337,7 +380,10 @@ impl FxUnit {
                 let (s1, s2) = if v[7] >= 0.5 {
                     let (k, mi) = (v[8] as i32, v[9] >= 0.5);
                     let note = if self.note >= 0.0 { self.note } else { 60.0 };
-                    (diatonic(note, k, mi, v[0] as i32), diatonic(note, k, mi, v[2] as i32))
+                    (
+                        diatonic(note, k, mi, v[0] as i32),
+                        diatonic(note, k, mi, v[2] as i32),
+                    )
                 } else {
                     (v[0], v[2])
                 };
@@ -356,14 +402,31 @@ impl FxUnit {
                 if n % 16 == 0 {
                     if midi >= 0.0 {
                         let period = fs / (440.0 * 2f32.powf((midi - 69.0) / 12.0));
-                        self.grain.target = 2.0 * period * (0.045 * fs / (2.0 * period)).round().max(1.0);
+                        self.grain.target =
+                            2.0 * period * (0.045 * fs / (2.0 * period)).round().max(1.0);
                     }
-                    let want = if self.grain.target > 0.0 { self.grain.target } else { 0.045 * fs };
+                    let want = if self.grain.target > 0.0 {
+                        self.grain.target
+                    } else {
+                        0.045 * fs
+                    };
                     self.win += (want - self.win) * (16.0 / (0.05 * fs));
                 }
                 let win = self.win;
-                let a = if a_gain > 1e-6 { self.v1.tick(&self.dl, 2f32.powf(self.shift1 / 12.0), win, pre) * a_gain } else { 0.0 };
-                let b = if b_gain > 1e-6 { self.v2.tick(&self.dl, 2f32.powf(self.shift2 / 12.0), win, pre) * b_gain } else { 0.0 };
+                let a = if a_gain > 1e-6 {
+                    self.v1
+                        .tick(&self.dl, 2f32.powf(self.shift1 / 12.0), win, pre)
+                        * a_gain
+                } else {
+                    0.0
+                };
+                let b = if b_gain > 1e-6 {
+                    self.v2
+                        .tick(&self.dl, 2f32.powf(self.shift2 / 12.0), win, pre)
+                        * b_gain
+                } else {
+                    0.0
+                };
                 // Coherent voices can add 6 dB. Bound the return gain while
                 // preserving the requested levels in the audible mix.
                 self.fb = flush((a + b) / (a_gain + b_gain).max(1.0));
@@ -392,7 +455,11 @@ impl FxUnit {
                 self.dl.read(d) * v[2]
             }
             5 => {
-                let f = if v[1] >= 0.5 && midi >= 0.0 { 440.0 * 2f32.powf((midi - 69.0) / 12.0) * v[0] } else { v[0] };
+                let f = if v[1] >= 0.5 && midi >= 0.0 {
+                    440.0 * 2f32.powf((midi - 69.0) / 12.0) * v[0]
+                } else {
+                    v[0]
+                };
                 self.phase = (self.phase + f / fs).fract();
                 x * (self.phase * TAU).sin() * v[2] + x * v[3]
             }
@@ -405,7 +472,10 @@ impl FxUnit {
                 }
                 .clamp(0.0, 1.0);
                 if n % 16 == 0 {
-                    let (a, b) = (VOWELS[(v[0] as usize).min(4)], VOWELS[(v[1] as usize).min(4)]);
+                    let (a, b) = (
+                        VOWELS[(v[0] as usize).min(4)],
+                        VOWELS[(v[1] as usize).min(4)],
+                    );
                     self.svf.set(a.0 + (b.0 - a.0) * m, 7.0, fs);
                     self.svf2.set(a.1 + (b.1 - a.1) * m, 9.0, fs);
                 }
@@ -422,7 +492,8 @@ impl FxUnit {
                 }
                 let step = self.phase as usize;
                 let within = self.phase.fract();
-                let on = SLICES[(v[0] as usize).min(19)] >> step & 1 == 1 && within < v[4].clamp(0.1, 1.0);
+                let on = SLICES[(v[0] as usize).min(19)] >> step & 1 == 1
+                    && within < v[4].clamp(0.1, 1.0);
                 // 2 ms ramps: no clicks on the slice edges
                 let k = 1.0 - (-1.0 / (0.002 * fs)).exp();
                 self.slice += ((on as i32 as f32) - self.slice) * k;

@@ -18,7 +18,10 @@ pub struct Template {
 
 impl Template {
     pub fn build(&self, panel: &Panel) -> Patch {
-        let mut r = Rig { p: Patch::default(), panel };
+        let mut r = Rig {
+            p: Patch::default(),
+            panel,
+        };
         r.p.set_name(self.name);
         // every switchable block starts off; the template turns on what it uses
         for d in &panel.nodes {
@@ -39,7 +42,8 @@ pub struct Rig<'a> {
 
 impl Rig<'_> {
     fn prm(&mut self, block: &str, prm: &'static str, v: i16) {
-        let r = ParamRef::find(block, Key::Prm(prm)).unwrap_or_else(|| panic!("{block}/{prm} missing"));
+        let r =
+            ParamRef::find(block, Key::Prm(prm)).unwrap_or_else(|| panic!("{block}/{prm} missing"));
         self.p.set(r, v.clamp(r.param.min, r.param.max));
     }
     fn raw(&mut self, block: usize, off: usize, v: u8) {
@@ -77,7 +81,13 @@ impl Rig<'_> {
         let d = self.panel.node(n);
         let (sw, tyr, va) = (d.sw, d.ty, d.variant);
         if let Some(tyr) = tyr {
-            let v = tyr.param.labels.iter().find(|(_, l)| *l == ty).map(|(v, _)| *v).unwrap_or_else(|| panic!("type {ty} missing"));
+            let v = tyr
+                .param
+                .labels
+                .iter()
+                .find(|(_, l)| *l == ty)
+                .map(|(v, _)| *v)
+                .unwrap_or_else(|| panic!("type {ty} missing"));
             self.p.set(tyr, v);
             if let Some(va) = va {
                 let rb = self.panel.routing_block.expect("starter rigs are MkII");
@@ -116,7 +126,13 @@ impl Rig<'_> {
     }
     /// Parametric EQ: low cut (index), low-mid (freq index, Q index, dB), high-mid (same),
     /// high cut (index). Indexes as the Katana stores them (`eqcurve`).
-    fn peq(&mut self, low_cut: i16, lo_mid: (i16, i16, i16), hi_mid: (i16, i16, i16), high_cut: i16) {
+    fn peq(
+        &mut self,
+        low_cut: i16,
+        lo_mid: (i16, i16, i16),
+        hi_mid: (i16, i16, i16),
+        high_cut: i16,
+    ) {
         self.on(Node::Eq, "PARAMETRIC EQ");
         for (prm, v) in [
             ("PRM_EQ_LOW_CUT", low_cut),
@@ -325,10 +341,25 @@ mod tests {
                 if let (Some(sw), Some(va), Some(ty)) = (d.sw, d.variant, d.ty) {
                     let on = p.get(sw) != 0;
                     // DELAY and DELAY 2 share one panel LED: lit when either is on
-                    let shared_on = panel.nodes.iter().any(|o| o.variant.is_some_and(|v| v.led == va.led) && o.sw.is_some_and(|s| p.get(s) != 0));
-                    assert_eq!(p.block(STATUS)[va.led] != 0, shared_on, "{} {}: LED follows switch", t.name, d.title);
+                    let shared_on = panel.nodes.iter().any(|o| {
+                        o.variant.is_some_and(|v| v.led == va.led)
+                            && o.sw.is_some_and(|s| p.get(s) != 0)
+                    });
+                    assert_eq!(
+                        p.block(STATUS)[va.led] != 0,
+                        shared_on,
+                        "{} {}: LED follows switch",
+                        t.name,
+                        d.title
+                    );
                     if on {
-                        assert_eq!(p.block(rb)[va.asgn] as i16, p.get(ty), "{} {}: green slot holds the type", t.name, d.title);
+                        assert_eq!(
+                            p.block(rb)[va.asgn] as i16,
+                            p.get(ty),
+                            "{} {}: green slot holds the type",
+                            t.name,
+                            d.title
+                        );
                     }
                 }
             }

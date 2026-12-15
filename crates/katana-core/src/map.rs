@@ -50,14 +50,21 @@ impl ParamDef {
         let raw = (v.clamp(self.min, self.max) + self.ofs) as u16;
         match self.kind {
             ParamKind::I14 => vec![((raw >> 7) & 0x7f) as u8, (raw & 0x7f) as u8],
-            ParamKind::N4 => vec![(raw >> 12) as u8 & 0xf, (raw >> 8) as u8 & 0xf, (raw >> 4) as u8 & 0xf, raw as u8 & 0xf],
+            ParamKind::N4 => vec![
+                (raw >> 12) as u8 & 0xf,
+                (raw >> 8) as u8 & 0xf,
+                (raw >> 4) as u8 & 0xf,
+                raw as u8 & 0xf,
+            ],
             _ => vec![(raw & 0x7f) as u8],
         }
     }
     pub fn decode(&self, b: &[u8]) -> i16 {
         let raw = match self.kind {
             ParamKind::I14 => ((b[0] as i16) << 7) | b[1] as i16,
-            ParamKind::N4 => b[..4].iter().fold(0i16, |a, &x| (a << 4) | (x & 0xf) as i16),
+            ParamKind::N4 => b[..4]
+                .iter()
+                .fold(0i16, |a, &x| (a << 4) | (x & 0xf) as i16),
             _ => b[0] as i16,
         };
         raw - self.ofs
@@ -96,7 +103,11 @@ impl ParamRef {
             Key::Prm(s) => p.prm == s,
             Key::Idx(i) => p.idx == i,
         })?;
-        Some(ParamRef { model, block: b, param: p })
+        Some(ParamRef {
+            model,
+            block: b,
+            param: p,
+        })
     }
     /// Block this parameter lives in.
     pub fn block_def(&self) -> &'static BlockDef {
@@ -118,8 +129,13 @@ pub enum Key {
 // Semantics that BTS draws with images instead of data.
 
 /// Panel amp types: (label, normal preamp value, variation preamp value).
-pub const AMP_PANEL: [(&str, i16, i16); 5] =
-    [("ACOUSTIC", 1, 28), ("CLEAN", 8, 29), ("CRUNCH", 11, 30), ("LEAD", 24, 31), ("BROWN", 23, 32)];
+pub const AMP_PANEL: [(&str, i16, i16); 5] = [
+    ("ACOUSTIC", 1, 28),
+    ("CLEAN", 8, 29),
+    ("CRUNCH", 11, 30),
+    ("LEAD", 24, 31),
+    ("BROWN", 23, 32),
+];
 
 /// Display name of a preamp TYPE value (0..=32). Panel types verified against
 /// real patches; the "hidden" models follow the BOSS GT/KATANA preamp list.
@@ -134,12 +150,37 @@ pub fn amp_name(v: i16) -> String {
         }
     }
     const HIDDEN: [&str; 26] = [
-        "NATURAL CLEAN", "ACOUSTIC", "COMBO CRUNCH", "STACK CRUNCH", "HiGAIN STACK", "POWER DRIVE",
-        "EXTREME LEAD", "CORE METAL", "CLEAN", "CLEAN TWIN", "PRO CRUNCH", "CRUNCH", "DELUXE CRUNCH",
-        "VO DRIVE", "VO LEAD", "MATCH DRIVE", "BG LEAD", "BG DRIVE", "MS1959 I", "MS1959 I+II",
-        "R-FIER VINTAGE", "R-FIER MODERN", "T-AMP LEAD", "BROWN", "LEAD", "CUSTOM",
+        "NATURAL CLEAN",
+        "ACOUSTIC",
+        "COMBO CRUNCH",
+        "STACK CRUNCH",
+        "HiGAIN STACK",
+        "POWER DRIVE",
+        "EXTREME LEAD",
+        "CORE METAL",
+        "CLEAN",
+        "CLEAN TWIN",
+        "PRO CRUNCH",
+        "CRUNCH",
+        "DELUXE CRUNCH",
+        "VO DRIVE",
+        "VO LEAD",
+        "MATCH DRIVE",
+        "BG LEAD",
+        "BG DRIVE",
+        "MS1959 I",
+        "MS1959 I+II",
+        "R-FIER VINTAGE",
+        "R-FIER MODERN",
+        "T-AMP LEAD",
+        "BROWN",
+        "LEAD",
+        "CUSTOM",
     ];
-    HIDDEN.get(v as usize).map(|s| s.to_string()).unwrap_or_else(|| format!("AMP {v}"))
+    HIDDEN
+        .get(v as usize)
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("AMP {v}"))
 }
 
 /// Which panel family (0..5) a preamp value belongs to, and whether it is the variation.
@@ -200,9 +241,37 @@ pub fn fx_group_types(prm: &str) -> Option<&'static [i16]> {
 
 /// Gen 3 FX_DETAIL groups in FX TYPE order (T.WAH = 0 … PEDAL BEND = 30).
 const GEN3_FX_GROUPS: [&str; 31] = [
-    "TWAH", "AWAH", "PEDALWAH", "COMP", "LIMITER", "GEQ", "PEQ", "GUITARSIM", "SLOWGEAR", "WAVESYNTH", "OCTAVE",
-    "PITCHSHIFT", "HARMONIST", "ACPROCESS", "PHASER", "FLANGER", "TREMOLO", "ROTARY", "UNIV", "SLICER", "VIBRATO",
-    "RINGMOD", "HUMANIZER", "2X2CHORUS", "ACSIM", "EPHASER", "EFLANGER", "EWAH", "DC30", "HEAVYOCTAVE", "BEND",
+    "TWAH",
+    "AWAH",
+    "PEDALWAH",
+    "COMP",
+    "LIMITER",
+    "GEQ",
+    "PEQ",
+    "GUITARSIM",
+    "SLOWGEAR",
+    "WAVESYNTH",
+    "OCTAVE",
+    "PITCHSHIFT",
+    "HARMONIST",
+    "ACPROCESS",
+    "PHASER",
+    "FLANGER",
+    "TREMOLO",
+    "ROTARY",
+    "UNIV",
+    "SLICER",
+    "VIBRATO",
+    "RINGMOD",
+    "HUMANIZER",
+    "2X2CHORUS",
+    "ACSIM",
+    "EPHASER",
+    "EFLANGER",
+    "EWAH",
+    "DC30",
+    "HEAVYOCTAVE",
+    "BEND",
 ];
 const GEN3_FX_TYPES: [i16; 31] = {
     let mut t = [0i16; 31];
@@ -231,7 +300,13 @@ mod tests {
             let prm = format!("PRMID_PATCH_FX_DETAIL_{g}_X");
             assert_eq!(fx_group_types(&prm), Some(&[i as i16][..]), "{g}");
             // every group has params, and the label of its type reads like the group
-            assert!(GEN3_PATCH_BLOCKS[14].params.iter().any(|p| p.prm.starts_with(&prm[..prm.len() - 1])), "{g}");
+            assert!(
+                GEN3_PATCH_BLOCKS[14]
+                    .params
+                    .iter()
+                    .any(|p| p.prm.starts_with(&prm[..prm.len() - 1])),
+                "{g}"
+            );
             assert!(ty.param.label(i as i16).is_some());
         }
         assert_eq!(ty.param.label(23), Some("CHORUS"));

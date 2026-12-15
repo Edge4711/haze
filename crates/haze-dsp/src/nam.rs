@@ -46,7 +46,12 @@ enum Act {
     HardTanh,
     Relu,
     Leaky(f32),
-    LeakyHardTanh { lo: f32, hi: f32, lo_s: f32, hi_s: f32 },
+    LeakyHardTanh {
+        lo: f32,
+        hi: f32,
+        lo_s: f32,
+        hi_s: f32,
+    },
     Sigmoid,
     Silu,
     HardSwish,
@@ -59,20 +64,30 @@ impl Act {
         let (name, obj) = match v {
             Value::String(s) => (s.as_str(), None),
             Value::Object(o) => (
-                o.get("type").or(o.get("name")).and_then(Value::as_str).ok_or("activation object without a type")?,
+                o.get("type")
+                    .or(o.get("name"))
+                    .and_then(Value::as_str)
+                    .ok_or("activation object without a type")?,
                 Some(o),
             ),
             Value::Null => return Ok(Act::Identity),
             _ => return Err(format!("activation {v}")),
         };
-        let f = |k: &str, d: f32| obj.and_then(|o| o.get(k)).and_then(Value::as_f64).map(|x| x as f32).unwrap_or(d);
+        let f = |k: &str, d: f32| {
+            obj.and_then(|o| o.get(k))
+                .and_then(Value::as_f64)
+                .map(|x| x as f32)
+                .unwrap_or(d)
+        };
         Ok(match name {
             "Tanh" | "Fasttanh" => Act::Tanh,
             "Hardtanh" => Act::HardTanh,
             "ReLU" => Act::Relu,
             "LeakyReLU" => Act::Leaky(f("negative_slope", 0.01)),
             // one slope only; per-channel slopes are not supported
-            "PReLU" if obj.and_then(|o| o.get("negative_slopes")).is_none() => Act::Leaky(f("negative_slope", 0.01)),
+            "PReLU" if obj.and_then(|o| o.get("negative_slopes")).is_none() => {
+                Act::Leaky(f("negative_slope", 0.01))
+            }
             "LeakyHardtanh" | "LeakyHardTanh" => Act::LeakyHardTanh {
                 lo: f("min_val", -1.0),
                 hi: f("max_val", 1.0),
@@ -93,7 +108,13 @@ impl Act {
             Act::Tanh => fast_tanh(x),
             Act::HardTanh => x.clamp(-1.0, 1.0),
             Act::Relu => x.max(0.0),
-            Act::Leaky(s) => if x > 0.0 { x } else { s * x },
+            Act::Leaky(s) => {
+                if x > 0.0 {
+                    x
+                } else {
+                    s * x
+                }
+            }
             Act::LeakyHardTanh { lo, hi, lo_s, hi_s } => {
                 if x < lo {
                     (x - lo) * lo_s + lo
@@ -131,7 +152,10 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn take(&mut self, n: usize) -> Result<&[f32], String> {
-        let s = self.w.get(self.at..self.at + n).ok_or_else(|| format!("weights end early ({} values)", self.w.len()))?;
+        let s = self
+            .w
+            .get(self.at..self.at + n)
+            .ok_or_else(|| format!("weights end early ({} values)", self.w.len()))?;
         self.at += n;
         Ok(s)
     }
@@ -141,7 +165,9 @@ impl Reader<'_> {
 /// in registers for the whole sum.
 #[inline(always)]
 fn axpy_n<const N: usize>(y: &mut [f32], x: &[f32], w: &[f32]) {
-    let Ok(y) = <&mut [f32; N]>::try_from(y) else { return };
+    let Ok(y) = <&mut [f32; N]>::try_from(y) else {
+        return;
+    };
     let mut acc = *y;
     for (&xi, col) in x.iter().zip(w.chunks_exact(N)) {
         for o in 0..N {
@@ -188,7 +214,14 @@ struct Conv {
 
 impl Conv {
     /// Read `[out][in][tap]` (+ bias) from the file order.
-    fn read(r: &mut Reader, cin: usize, cout: usize, k: usize, dil: usize, bias: bool) -> Result<Conv, String> {
+    fn read(
+        r: &mut Reader,
+        cin: usize,
+        cout: usize,
+        k: usize,
+        dil: usize,
+        bias: bool,
+    ) -> Result<Conv, String> {
         let src = r.take(cout * cin * k)?;
         let mut w = vec![0f32; cout * cin * k];
         for o in 0..cout {
@@ -198,8 +231,19 @@ impl Conv {
                 }
             }
         }
-        let b = if bias { r.take(cout)?.to_vec() } else { vec![0.0; cout] };
-        Ok(Conv { cin, cout, k, dil, w, b })
+        let b = if bias {
+            r.take(cout)?.to_vec()
+        } else {
+            vec![0.0; cout]
+        };
+        Ok(Conv {
+            cin,
+            cout,
+            k,
+            dil,
+            w,
+            b,
+        })
     }
 
     /// History (in samples) this conv looks back.
@@ -215,7 +259,11 @@ impl Conv {
             let lag = (self.k - 1 - t) * self.dil;
             let at = ((pos.wrapping_sub(lag)) & mask) * self.cin;
             let x = &hist[at..at + self.cin];
-            axpy(y, x, &self.w[t * self.cin * self.cout..(t + 1) * self.cin * self.cout]);
+            axpy(
+                y,
+                x,
+                &self.w[t * self.cin * self.cout..(t + 1) * self.cin * self.cout],
+            );
         }
     }
 
@@ -238,7 +286,12 @@ struct Ring {
 impl Ring {
     fn new(width: usize, reach: usize) -> Ring {
         let len = (reach + 1).next_power_of_two();
-        Ring { buf: vec![0.0; len * width], width, mask: len - 1, pos: 0 }
+        Ring {
+            buf: vec![0.0; len * width],
+            width,
+            mask: len - 1,
+            pos: 0,
+        }
     }
     #[inline]
     fn push(&mut self, x: &[f32]) {
@@ -293,7 +346,9 @@ struct WaveNet {
 }
 
 fn usize_of(v: &Value, k: &str) -> Result<usize, String> {
-    v[k].as_u64().map(|x| x as usize).ok_or_else(|| format!("config: {k} missing"))
+    v[k].as_u64()
+        .map(|x| x as usize)
+        .ok_or_else(|| format!("config: {k} missing"))
 }
 
 /// A key that holds one value for all layers, or a list with one per layer.
@@ -347,7 +402,9 @@ impl WaveNet {
             }
             for k in ["groups_input", "groups_input_mixin"] {
                 if s[k].as_u64().unwrap_or(1) != 1 {
-                    return Err(format!("WaveNet with grouped convolutions ({k}) is not supported"));
+                    return Err(format!(
+                        "WaveNet with grouped convolutions ({k}) is not supported"
+                    ));
                 }
             }
             let cin = usize_of(s, "input_size")?;
@@ -357,18 +414,41 @@ impl WaveNet {
             }
             let ch = usize_of(s, "channels")?;
             let bott = s["bottleneck"].as_u64().map(|x| x as usize).unwrap_or(ch);
-            let dil: Vec<usize> =
-                s["dilations"].as_array().ok_or("config: dilations missing")?.iter().filter_map(Value::as_u64).map(|x| x as usize).collect();
+            let dil: Vec<usize> = s["dilations"]
+                .as_array()
+                .ok_or("config: dilations missing")?
+                .iter()
+                .filter_map(Value::as_u64)
+                .map(|x| x as usize)
+                .collect();
             let n = dil.len();
             let ks: Vec<usize> = match (&s["kernel_sizes"], s["kernel_size"].as_u64()) {
-                (Value::Array(a), _) if a.len() == n => a.iter().filter_map(Value::as_u64).map(|x| x as usize).collect(),
+                (Value::Array(a), _) if a.len() == n => a
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .map(|x| x as usize)
+                    .collect(),
                 (_, Some(k)) => vec![k as usize; n],
                 _ => return Err("config: kernel_size missing".into()),
             };
-            let acts: Vec<Act> = per_layer(&s["activation"], n).into_iter().map(Act::parse).collect::<Result<_, _>>()?;
-            let second = if s["secondary_activation"].is_null() { Act::Sigmoid } else { Act::parse(&s["secondary_activation"])? };
+            let acts: Vec<Act> = per_layer(&s["activation"], n)
+                .into_iter()
+                .map(Act::parse)
+                .collect::<Result<_, _>>()?;
+            let second = if s["secondary_activation"].is_null() {
+                Act::Sigmoid
+            } else {
+                Act::parse(&s["secondary_activation"])?
+            };
             let gates: Vec<Gate> = match &s["gating_mode"] {
-                Value::Null => vec![if s["gated"].as_bool().unwrap_or(false) { Gate::Gated(second) } else { Gate::None }; n],
+                Value::Null => vec![
+                    if s["gated"].as_bool().unwrap_or(false) {
+                        Gate::Gated(second)
+                    } else {
+                        Gate::None
+                    };
+                    n
+                ],
                 g => per_layer(g, n)
                     .into_iter()
                     .map(|m| match m.as_str().unwrap_or("none") {
@@ -388,7 +468,11 @@ impl WaveNet {
                     return Err("WaveNet with grouped 1x1 is not supported".into());
                 }
             }
-            let h1_out = if h1_on { usize_of(h1, "out_channels")? } else { bott };
+            let h1_out = if h1_on {
+                usize_of(h1, "out_channels")?
+            } else {
+                bott
+            };
             let (head_size, head_k, head_dil, head_bias) = match &s["head"] {
                 Value::Object(_) => (
                     usize_of(&s["head"], "out_channels")?,
@@ -396,28 +480,72 @@ impl WaveNet {
                     s["head"]["head_dilation"].as_u64().unwrap_or(1) as usize,
                     s["head"]["bias"].as_bool().unwrap_or(false),
                 ),
-                _ => (usize_of(s, "head_size")?, 1, 1, s["head_bias"].as_bool().unwrap_or(false)),
+                _ => (
+                    usize_of(s, "head_size")?,
+                    1,
+                    1,
+                    s["head_bias"].as_bool().unwrap_or(false),
+                ),
             };
             if ai > 0 && prev_head != h1_out {
-                return Err(format!("layer array {ai}: head width {h1_out} after a head of {prev_head}"));
+                return Err(format!(
+                    "layer array {ai}: head width {h1_out} after a head of {prev_head}"
+                ));
             }
-            if (ai == 0 && cin != 1) || (ai > 0 && cin != arrays.last().map(|a: &Array| a.channels).unwrap_or(0)) {
+            if (ai == 0 && cin != 1)
+                || (ai > 0 && cin != arrays.last().map(|a: &Array| a.channels).unwrap_or(0))
+            {
                 return Err(format!("layer array {ai}: input_size {cin} does not match"));
             }
             let rechannel = Conv::read(&mut r, cin, ch, 1, 1, false)?;
             let mut layers = vec![];
             for j in 0..n {
-                let zc = if gates[j] == Gate::None { bott } else { 2 * bott };
+                let zc = if gates[j] == Gate::None {
+                    bott
+                } else {
+                    2 * bott
+                };
                 let conv = Conv::read(&mut r, ch, zc, ks[j].max(1), dil[j].max(1), true)?;
                 let mixin = r.take(zc * cond)?.to_vec();
-                let l1x1 = if l1_on { Some(Conv::read(&mut r, bott, ch, 1, 1, true)?) } else { None };
-                let h1x1 = if h1_on { Some(Conv::read(&mut r, bott, h1_out, 1, 1, true)?) } else { None };
+                let l1x1 = if l1_on {
+                    Some(Conv::read(&mut r, bott, ch, 1, 1, true)?)
+                } else {
+                    None
+                };
+                let h1x1 = if h1_on {
+                    Some(Conv::read(&mut r, bott, h1_out, 1, 1, true)?)
+                } else {
+                    None
+                };
                 let hist = Ring::new(ch, conv.reach());
-                layers.push(Layer { conv, hist, mixin, act: acts[j], gate: gates[j], bott, l1x1, h1x1 });
+                layers.push(Layer {
+                    conv,
+                    hist,
+                    mixin,
+                    act: acts[j],
+                    gate: gates[j],
+                    bott,
+                    l1x1,
+                    h1x1,
+                });
             }
-            let head = Conv::read(&mut r, h1_out, head_size, head_k.max(1), head_dil.max(1), head_bias)?;
+            let head = Conv::read(
+                &mut r,
+                h1_out,
+                head_size,
+                head_k.max(1),
+                head_dil.max(1),
+                head_bias,
+            )?;
             let head_hist = Ring::new(h1_out, head.reach());
-            arrays.push(Array { rechannel, layers, head, head_hist, channels: ch, head_in: h1_out });
+            arrays.push(Array {
+                rechannel,
+                layers,
+                head,
+                head_hist,
+                channels: ch,
+                head_in: h1_out,
+            });
             prev_head = head_size;
         }
         if prev_head != 1 {
@@ -427,18 +555,50 @@ impl WaveNet {
         if r.at != w.len() {
             return Err(format!("weights: {} values left over", w.len() - r.at));
         }
-        let wide = arrays.iter().flat_map(|a| [a.channels, a.head_in, a.head.cout]).chain(arrays.iter().flat_map(|a| a.layers.iter().map(|l| 2 * l.bott))).max().unwrap_or(1);
+        let wide = arrays
+            .iter()
+            .flat_map(|a| [a.channels, a.head_in, a.head.cout])
+            .chain(
+                arrays
+                    .iter()
+                    .flat_map(|a| a.layers.iter().map(|l| 2 * l.bott)),
+            )
+            .max()
+            .unwrap_or(1);
         let v = || vec![0f32; wide];
-        Ok(WaveNet { arrays, head_scale, x: v(), nx: v(), z: v(), l: v(), hsum: v(), hout: v(), hl: v() })
+        Ok(WaveNet {
+            arrays,
+            head_scale,
+            x: v(),
+            nx: v(),
+            z: v(),
+            l: v(),
+            hsum: v(),
+            hout: v(),
+            hl: v(),
+        })
     }
 
     fn reach(&self) -> usize {
-        self.arrays.iter().map(|a| a.head.reach() + a.layers.iter().map(|l| l.conv.reach()).sum::<usize>()).sum()
+        self.arrays
+            .iter()
+            .map(|a| a.head.reach() + a.layers.iter().map(|l| l.conv.reach()).sum::<usize>())
+            .sum()
     }
 
     #[inline]
     fn tick(&mut self, input: f32) -> f32 {
-        let WaveNet { arrays, head_scale, x, nx, z, l, hsum, hout, hl } = self;
+        let WaveNet {
+            arrays,
+            head_scale,
+            x,
+            nx,
+            z,
+            l,
+            hsum,
+            hout,
+            hl,
+        } = self;
         let mut head_w = 0;
         for (ai, a) in arrays.iter_mut().enumerate() {
             let ch = a.channels;
@@ -460,7 +620,8 @@ impl WaveNet {
             for ly in a.layers.iter_mut() {
                 ly.hist.push(&x[..ch]);
                 let zc = ly.conv.cout;
-                ly.conv.run(&ly.hist.buf, ly.hist.pos, ly.hist.mask, &mut z[..zc]);
+                ly.conv
+                    .run(&ly.hist.buf, ly.hist.pos, ly.hist.mask, &mut z[..zc]);
                 for (zi, m) in z[..zc].iter_mut().zip(&ly.mixin) {
                     *zi += m * input;
                 }
@@ -482,9 +643,15 @@ impl WaveNet {
                 match &ly.h1x1 {
                     Some(h) => {
                         h.run1(&z[..b], &mut hl[..h.cout]);
-                        hsum[..hw].iter_mut().zip(&hl[..hw]).for_each(|(s, v)| *s += v);
+                        hsum[..hw]
+                            .iter_mut()
+                            .zip(&hl[..hw])
+                            .for_each(|(s, v)| *s += v);
                     }
-                    None => hsum[..hw].iter_mut().zip(&z[..b]).for_each(|(s, v)| *s += v),
+                    None => hsum[..hw]
+                        .iter_mut()
+                        .zip(&z[..b])
+                        .for_each(|(s, v)| *s += v),
                 }
                 if let Some(l1) = &ly.l1x1 {
                     l1.run1(&z[..b], &mut l[..ch]);
@@ -493,7 +660,12 @@ impl WaveNet {
             }
             a.head_hist.push(&hsum[..hw]);
             head_w = a.head.cout;
-            a.head.run(&a.head_hist.buf, a.head_hist.pos, a.head_hist.mask, &mut hout[..head_w]);
+            a.head.run(
+                &a.head_hist.buf,
+                a.head_hist.pos,
+                a.head_hist.mask,
+                &mut hout[..head_w],
+            );
         }
         *head_scale * hout[0]
     }
@@ -549,20 +721,37 @@ impl Lstm {
             let b = r.take(4 * hd)?.to_vec();
             let h0 = r.take(hd)?.to_vec();
             let c0 = r.take(hd)?.to_vec();
-            layers.push(LstmLayer { cin, w: wt, b, h: h0.clone(), c: c0.clone(), h0, c0 });
+            layers.push(LstmLayer {
+                cin,
+                w: wt,
+                b,
+                h: h0.clone(),
+                c: c0.clone(),
+                h0,
+                c0,
+            });
         }
         let head_w = r.take(hd)?.to_vec();
         let head_b = r.take(1)?[0];
         if r.at != w.len() {
             return Err(format!("weights: {} values left over", w.len() - r.at));
         }
-        Ok(Lstm { hidden: hd, layers, head_w, head_b, gates: vec![0.0; 4 * hd], xin: vec![0.0; hd.max(1)] })
+        Ok(Lstm {
+            hidden: hd,
+            layers,
+            head_w,
+            head_b,
+            gates: vec![0.0; 4 * hd],
+            xin: vec![0.0; hd.max(1)],
+        })
     }
 
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
         let hd = self.hidden;
-        let Lstm { layers, gates, xin, .. } = self;
+        let Lstm {
+            layers, gates, xin, ..
+        } = self;
         xin[0] = x;
         for ly in layers.iter_mut() {
             gates.copy_from_slice(&ly.b);
@@ -580,7 +769,12 @@ impl Lstm {
             xin[..hd].copy_from_slice(&ly.h);
         }
         let last = &layers[layers.len() - 1].h;
-        self.head_b + last.iter().zip(&self.head_w).map(|(h, w)| h * w).sum::<f32>()
+        self.head_b
+            + last
+                .iter()
+                .zip(&self.head_w)
+                .map(|(h, w)| h * w)
+                .sum::<f32>()
     }
 
     fn reset(&mut self) {
@@ -612,18 +806,34 @@ pub struct NamModel {
 impl NamModel {
     pub fn parse(json: &[u8]) -> Result<NamModel, String> {
         let v: Value = serde_json::from_slice(json).map_err(|e| format!(".nam: {e}"))?;
-        let arch = v["architecture"].as_str().ok_or(".nam: no architecture")?.to_string();
-        let weights: Vec<f32> =
-            v["weights"].as_array().ok_or(".nam: no weights")?.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
+        let arch = v["architecture"]
+            .as_str()
+            .ok_or(".nam: no architecture")?
+            .to_string();
+        let weights: Vec<f32> = v["weights"]
+            .as_array()
+            .ok_or(".nam: no weights")?
+            .iter()
+            .map(|x| x.as_f64().unwrap_or(0.0) as f32)
+            .collect();
         let cfg = &v["config"];
         let net = match arch.as_str() {
             "WaveNet" => Net::WaveNet(WaveNet::build(cfg, &weights)?),
             "LSTM" => Net::Lstm(Lstm::build(cfg, &weights)?),
-            other => return Err(format!(".nam architecture {other} is not supported (WaveNet, LSTM)")),
+            other => {
+                return Err(format!(
+                    ".nam architecture {other} is not supported (WaveNet, LSTM)"
+                ))
+            }
         };
-        let sample_rate = v["sample_rate"].as_f64().filter(|r| *r > 0.0).unwrap_or(48000.0) as f32;
+        let sample_rate = v["sample_rate"]
+            .as_f64()
+            .filter(|r| *r > 0.0)
+            .unwrap_or(48000.0) as f32;
         let meta = &v["metadata"];
-        let full_rig = meta["gear_type"].as_str().is_some_and(|g| g.contains("cab") || g == "full_rig");
+        let full_rig = meta["gear_type"]
+            .as_str()
+            .is_some_and(|g| g.contains("cab") || g == "full_rig");
         let loudness = meta["loudness"].as_f64().map(|x| x as f32);
         let macs = match &net {
             Net::WaveNet(w) => w
@@ -632,12 +842,27 @@ impl NamModel {
                 .map(|a| {
                     a.rechannel.w.len()
                         + a.head.w.len()
-                        + a.layers.iter().map(|l| l.conv.w.len() + l.mixin.len() + l.l1x1.as_ref().map_or(0, |c| c.w.len()) + l.h1x1.as_ref().map_or(0, |c| c.w.len())).sum::<usize>()
+                        + a.layers
+                            .iter()
+                            .map(|l| {
+                                l.conv.w.len()
+                                    + l.mixin.len()
+                                    + l.l1x1.as_ref().map_or(0, |c| c.w.len())
+                                    + l.h1x1.as_ref().map_or(0, |c| c.w.len())
+                            })
+                            .sum::<usize>()
                 })
                 .sum(),
             Net::Lstm(l) => l.layers.iter().map(|y| y.w.len()).sum::<usize>() + l.head_w.len(),
         };
-        Ok(NamModel { net, sample_rate, architecture: arch, macs, full_rig, loudness })
+        Ok(NamModel {
+            net,
+            sample_rate,
+            architecture: arch,
+            macs,
+            full_rig,
+            loudness,
+        })
     }
 
     #[inline]
@@ -704,7 +929,16 @@ struct Rate {
 impl Rate {
     fn new(fs_engine: f32, fs_model: f32) -> Rate {
         let r = fs_model as f64 / fs_engine as f64;
-        Rate { r, xin: [0.0; 4], t_model: 0.0, y: [0.0; 16], yi: 0, m: 0, n: 0, delay: 2.0 + (3.0 / r).ceil() }
+        Rate {
+            r,
+            xin: [0.0; 4],
+            t_model: 0.0,
+            y: [0.0; 16],
+            yi: 0,
+            m: 0,
+            n: 0,
+            delay: 2.0 + (3.0 / r).ceil(),
+        }
     }
 
     #[inline]
@@ -716,7 +950,13 @@ impl Rate {
         let now = self.n as f64 - 2.0;
         while self.t_model <= now {
             let t = (self.t_model - (now - 1.0)) as f32;
-            let u = hermite(self.xin[0], self.xin[1], self.xin[2], self.xin[3], t.clamp(0.0, 1.0));
+            let u = hermite(
+                self.xin[0],
+                self.xin[1],
+                self.xin[2],
+                self.xin[3],
+                t.clamp(0.0, 1.0),
+            );
             let out = model.tick(u);
             self.yi = (self.yi + 1) & 15;
             self.y[self.yi] = out;
@@ -748,7 +988,10 @@ impl Rate {
 /// model's own level becomes.
 fn reference_rms(riff: &[f32], fs: f32, cab: bool) -> f32 {
     let mut amp = crate::blocks::Amp::new(fs);
-    let mut c = crate::conv::Convolver::new(Box::new(crate::conv::IrSpectrum::new(&crate::conv::builtin_cab(1, fs), "ref")));
+    let mut c = crate::conv::Convolver::new(Box::new(crate::conv::IrSpectrum::new(
+        &crate::conv::builtin_cab(1, fs),
+        "ref",
+    )));
     let mut sum = 0f64;
     for &x in riff {
         let mut y = amp.tick(x, 3, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.45);
@@ -777,9 +1020,16 @@ impl NamAmp {
 
     /// `full_rig`: what the download's credit says about a cabinet in the capture, when the
     /// file's own `metadata.gear_type` is missing.
-    pub fn load_with(path: &std::path::Path, fs: f32, full_rig: Option<bool>) -> Result<NamAmp, String> {
+    pub fn load_with(
+        path: &std::path::Path,
+        fs: f32,
+        full_rig: Option<bool>,
+    ) -> Result<NamAmp, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let mut m = NamModel::parse(&bytes)?;
         if let Some(r) = full_rig {
             m.full_rig |= r;
@@ -789,7 +1039,12 @@ impl NamAmp {
 
     pub fn from_model(model: NamModel, fs: f32, name: String) -> Result<NamAmp, String> {
         let rate = ((model.sample_rate - fs).abs() > 0.5).then(|| Rate::new(fs, model.sample_rate));
-        let mut a = NamAmp { model, rate, trim: 1.0, name };
+        let mut a = NamAmp {
+            model,
+            rate,
+            trim: 1.0,
+            name,
+        };
         // loudness: one bar of the built-in riff through the capture and the modelled amp
         let riff = crate::di::builtin_riff(fs);
         let n = ((fs * 2.4) as usize).min(riff.len());
@@ -870,7 +1125,10 @@ pub fn synth_wavenet(ch: usize, seed: u32) -> String {
         let d: Vec<usize> = (0..10).map(|i| 1 << i).collect();
         (d.clone(), d)
     } else {
-        ((0..7).map(|i| 1 << i).collect(), [128, 256, 512, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512].to_vec())
+        (
+            (0..7).map(|i| 1 << i).collect(),
+            [128, 256, 512, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512].to_vec(),
+        )
     };
     let h = ch / 2;
     let cfg = serde_json::json!({
@@ -945,8 +1203,7 @@ mod tests {
             // 1x1 w 1 b 0; head rechannel 1 (no bias)
             1.0, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0,
             // array 1: rechannel 1; conv 1 b 0; mixin 0; 1x1 0 0; head rechannel 1
-            1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-            // head scale
+            1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, // head scale
             1.0,
         ];
         let mut m = nam("WaveNet", cfg, w);
@@ -962,7 +1219,9 @@ mod tests {
     fn lstm_by_hand() {
         let cfg = serde_json::json!({"num_layers": 1, "input_size": 1, "hidden_size": 1});
         // W rows i f g o over [x, h]; b; h0; c0; head w; head b
-        let w = vec![1.0, 0.5, -1.0, 0.0, 2.0, 1.0, 0.5, -0.5, 0.1, 0.2, 0.3, 0.4, 0.25, -0.5, 3.0, 0.1];
+        let w = vec![
+            1.0, 0.5, -1.0, 0.0, 2.0, 1.0, 0.5, -0.5, 0.1, 0.2, 0.3, 0.4, 0.25, -0.5, 3.0, 0.1,
+        ];
         let mut m = nam("LSTM", cfg, w);
         let (mut h, mut c) = (0.25f32, -0.5f32);
         for x in [0.3f32, -0.2, 0.7] {
@@ -984,20 +1243,37 @@ mod tests {
         // the "standard" shape: 13 801 weights plus the head scale
         let v: Value = serde_json::from_str(&j).unwrap();
         assert_eq!(v["weights"].as_array().unwrap().len(), 13_802);
-        assert!(m.macs > 13_000 && m.prewarm_len() > 4000, "{} {}", m.macs, m.prewarm_len());
+        assert!(
+            m.macs > 13_000 && m.prewarm_len() > 4000,
+            "{} {}",
+            m.macs,
+            m.prewarm_len()
+        );
         assert!(!m.full_rig);
         let mut cut = v.clone();
         cut["weights"].as_array_mut().unwrap().pop();
-        assert!(NamModel::parse(cut.to_string().as_bytes()).err().unwrap().contains("weights end early"));
+        assert!(NamModel::parse(cut.to_string().as_bytes())
+            .err()
+            .unwrap()
+            .contains("weights end early"));
         let mut extra = v.clone();
         extra["weights"].as_array_mut().unwrap().push(0.0.into());
-        assert!(NamModel::parse(extra.to_string().as_bytes()).err().unwrap().contains("left over"));
+        assert!(NamModel::parse(extra.to_string().as_bytes())
+            .err()
+            .unwrap()
+            .contains("left over"));
         let mut film = v.clone();
         film["config"]["layers"][0]["conv_pre_film"] = true.into();
-        assert!(NamModel::parse(film.to_string().as_bytes()).err().unwrap().contains("FiLM"));
+        assert!(NamModel::parse(film.to_string().as_bytes())
+            .err()
+            .unwrap()
+            .contains("FiLM"));
         let mut conv = v;
         conv["architecture"] = "ConvNet".into();
-        assert!(NamModel::parse(conv.to_string().as_bytes()).err().unwrap().contains("not supported"));
+        assert!(NamModel::parse(conv.to_string().as_bytes())
+            .err()
+            .unwrap()
+            .contains("not supported"));
         assert!(NamModel::parse(b"{\"x\":1}").is_err());
         for ch in [4, 8, 12] {
             NamModel::parse(synth_wavenet(ch, 3).as_bytes()).unwrap();
@@ -1014,14 +1290,23 @@ mod tests {
         let w = vec![1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0];
         let m = nam("WaveNet", cfg, w);
         let fs = 44100.0;
-        let mut a = NamAmp { model: m, rate: Some(Rate::new(fs, 48000.0)), trim: 1.0, name: String::new() };
+        let mut a = NamAmp {
+            model: m,
+            rate: Some(Rate::new(fs, 48000.0)),
+            trim: 1.0,
+            name: String::new(),
+        };
         let f = 440.0;
-        let xs: Vec<f32> = (0..4410).map(|n| 0.5 * (std::f32::consts::TAU * f * n as f32 / fs).sin()).collect();
+        let xs: Vec<f32> = (0..4410)
+            .map(|n| 0.5 * (std::f32::consts::TAU * f * n as f32 / fs).sin())
+            .collect();
         let ys: Vec<f32> = xs.iter().map(|&x| a.tick(x)).collect();
         // a whole-sample delay (1 + ⌈3 / r⌉ + 1 = 5 at 44.1 → 48 kHz), only interpolation error
         let d = a.rate.as_ref().unwrap().delay as usize;
         assert_eq!(d, 5);
-        let err = (1000..4000).map(|n| (ys[n] - xs[n - d]).abs()).fold(0f32, f32::max);
+        let err = (1000..4000)
+            .map(|n| (ys[n] - xs[n - d]).abs())
+            .fold(0f32, f32::max);
         assert!(err < 1e-3, "err {err}");
     }
 

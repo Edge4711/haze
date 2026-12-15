@@ -13,7 +13,10 @@ fn names(ui: &MainWindow) -> Vec<String> {
 }
 
 fn pedal(ui: &MainWindow, title: &str) -> i32 {
-    ui.get_pedals().iter().position(|p| p.title.eq_ignore_ascii_case(title)).expect(title) as i32
+    ui.get_pedals()
+        .iter()
+        .position(|p| p.title.eq_ignore_ascii_case(title))
+        .expect(title) as i32
 }
 
 #[test]
@@ -28,7 +31,11 @@ fn ui_flows() {
     let ui = MainWindow::new().unwrap();
     crate::app::App::install(&ui, lib);
     assert!(!ui.get_has_selection(), "empty library: nothing loaded");
-    let (m, a) = if cfg!(target_os = "macos") { ("Cmd", "Option") } else { ("Ctrl", "Alt") };
+    let (m, a) = if cfg!(target_os = "macos") {
+        ("Cmd", "Option")
+    } else {
+        ("Ctrl", "Alt")
+    };
     assert_eq!(ui.get_mod_key(), m);
     assert_eq!(ui.get_alt_key(), a);
 
@@ -41,7 +48,11 @@ fn ui_flows() {
     assert!(ui.get_has_selection());
     assert_eq!(ui.get_ed_name(), "Classic Rock");
     ui.invoke_template_use(2);
-    assert_eq!(Library::open(&root).unwrap().tones.len(), 3, "using a rig twice does not duplicate it");
+    assert_eq!(
+        Library::open(&root).unwrap().tones.len(),
+        3,
+        "using a rig twice does not duplicate it"
+    );
 
     // ---- library: name sort, prev/next wraps
     ui.invoke_page_picked(1);
@@ -49,7 +60,11 @@ fn ui_flows() {
     assert_eq!(names(&ui), ["Blues Breaker", "Classic Rock", "Glass Clean"]);
     ui.invoke_tone_clicked(2);
     ui.invoke_tone_step(1);
-    assert_eq!(ui.get_ed_name(), "Blues Breaker", "next after the last wraps to the first");
+    assert_eq!(
+        ui.get_ed_name(),
+        "Blues Breaker",
+        "next after the last wraps to the first"
+    );
     ui.invoke_tone_step(-1);
     assert_eq!(ui.get_ed_name(), "Glass Clean");
 
@@ -66,7 +81,17 @@ fn ui_flows() {
     ui.invoke_revert();
     assert!(!ui.get_ed_dirty());
     ui.invoke_pedal_knob_set(amp, 2, 1.0);
-    assert_eq!(ui.get_pedals().row_data(amp as usize).unwrap().knobs.row_data(2).unwrap().norm, 1.0, "knob drag reaches the face");
+    assert_eq!(
+        ui.get_pedals()
+            .row_data(amp as usize)
+            .unwrap()
+            .knobs
+            .row_data(2)
+            .unwrap()
+            .norm,
+        1.0,
+        "knob drag reaches the face"
+    );
     ui.invoke_revert();
 
     // A compact effect keeps its switches beside its knobs without overlapping cells.
@@ -74,19 +99,35 @@ fn ui_flows() {
     let booster = ui.get_insp_params().iter().collect::<Vec<_>>();
     assert!(booster.iter().any(|p| p.is_switch));
     assert!(booster.iter().all(|p| p.py == 0.0));
-    assert!(booster.windows(2).all(|pair| pair[0].col + pair[0].span as f32 <= pair[1].col));
+    assert!(booster
+        .windows(2)
+        .all(|pair| pair[0].col + pair[0].span as f32 <= pair[1].col));
 
     // ---- inspector knob: the row carries the saved value (double-click returns to it)
     ui.invoke_pedal_clicked(amp);
     let r0 = ui.get_insp_params().row_data(0).unwrap();
     assert_eq!(r0.value, r0.saved, "unedited knob equals its saved value");
-    assert!((r0.min..=r0.max).contains(&r0.init.clamp(r0.min, r0.max)), "the row carries a factory default inside its range");
-    let nv = if r0.value + 7 <= r0.max { r0.value + 7 } else { r0.value - 7 };
+    assert!(
+        (r0.min..=r0.max).contains(&r0.init.clamp(r0.min, r0.max)),
+        "the row carries a factory default inside its range"
+    );
+    let nv = if r0.value + 7 <= r0.max {
+        r0.value + 7
+    } else {
+        r0.value - 7
+    };
     ui.invoke_insp_param(0, nv);
     let r1 = ui.get_insp_params().row_data(0).unwrap();
-    assert_eq!((r1.value, r1.saved), (nv, r0.saved), "edit moves the value, not the saved one");
+    assert_eq!(
+        (r1.value, r1.saved),
+        (nv, r0.saved),
+        "edit moves the value, not the saved one"
+    );
     ui.invoke_insp_param(0, r1.saved);
-    assert!(!ui.get_ed_dirty(), "back at the saved value the preset is clean again");
+    assert!(
+        !ui.get_ed_dirty(),
+        "back at the saved value the preset is clean again"
+    );
     ui.invoke_revert();
 
     // ---- inspector extras: delay tempo sync, EQ curve
@@ -120,7 +161,16 @@ fn ui_flows() {
     ui.invoke_song_remove(0);
     assert_eq!(names(&ui), ["Glass Clean"]);
     let disk = Library::open(&root).unwrap();
-    assert_eq!(disk.setlists.iter().find(|s| s.id == set).unwrap().tones.len(), 1, "setlist edits are saved");
+    assert_eq!(
+        disk.setlists
+            .iter()
+            .find(|s| s.id == set)
+            .unwrap()
+            .tones
+            .len(),
+        1,
+        "setlist edits are saved"
+    );
 
     // ---- live view steps through the setlist
     ui.set_live_open(true);
@@ -145,7 +195,10 @@ fn ui_flows() {
     {
         use haze_dsp::{EqKey, Params, P};
         ui.invoke_page_picked(3);
-        let i = crate::templates::TEMPLATES.iter().position(|t| t.name == "November Rain").unwrap();
+        let i = crate::templates::TEMPLATES
+            .iter()
+            .position(|t| t.name == "November Rain")
+            .unwrap();
         ui.invoke_template_use(i as i32);
         assert_eq!(ui.get_ed_name(), "November Rain");
         let d = crate::app::dsp_params();
@@ -161,10 +214,30 @@ fn ui_flows() {
             d.get(P::GateOn), d.get(P::GateThreshDb),
         );
         eprintln!("November Rain on the PC engine: {line}");
-        assert_eq!(d.get(P::AmpVoicing), 4.0, "LEAD = the Marshall lead voicing");
-        assert_eq!((d.get(P::DriveOn), d.get(P::DriveModel)), (1.0, 7.0), "MID BOOST stays a clean mid boost");
-        assert_eq!(d.get_i(Params::fx(1, EqKey::On)), 0.0, "guitar sim waits for single coils");
-        assert_eq!((eq(EqKey::On), eq(EqKey::Pre), eq(EqKey::V(4)), eq(EqKey::V(7))), (1.0, 0.0, -3.0, 3.0));
+        assert_eq!(
+            d.get(P::AmpVoicing),
+            4.0,
+            "LEAD = the Marshall lead voicing"
+        );
+        assert_eq!(
+            (d.get(P::DriveOn), d.get(P::DriveModel)),
+            (1.0, 7.0),
+            "MID BOOST stays a clean mid boost"
+        );
+        assert_eq!(
+            d.get_i(Params::fx(1, EqKey::On)),
+            0.0,
+            "guitar sim waits for single coils"
+        );
+        assert_eq!(
+            (
+                eq(EqKey::On),
+                eq(EqKey::Pre),
+                eq(EqKey::V(4)),
+                eq(EqKey::V(7))
+            ),
+            (1.0, 0.0, -3.0, 3.0)
+        );
         assert_eq!((d.get(P::DelayOn), d.get(P::DelayMs)), (1.0, 375.0));
         assert_eq!((d.get(P::ReverbOn), d.get(P::ReverbType)), (1.0, 3.0));
     }
@@ -181,17 +254,30 @@ fn ui_flows() {
         sorted.sort_by(f32::total_cmp);
         let median = sorted[sorted.len() / 2];
         for (name, style, l) in &rows {
-            eprintln!("starter {name:<16} {style:<8} {l:+6.1} LUFS ({:+.1} dB vs median)", l - median);
+            eprintln!(
+                "starter {name:<16} {style:<8} {l:+6.1} LUFS ({:+.1} dB vs median)",
+                l - median
+            );
         }
         for (name, _, l) in &rows {
-            assert!((l - median).abs() <= 2.5, "{name}: {l:.1} LUFS, median {median:.1}: starters must sit within 2.5 dB");
+            assert!(
+                (l - median).abs() <= 2.5,
+                "{name}: {l:.1} LUFS, median {median:.1}: starters must sit within 2.5 dB"
+            );
         }
     }
 
     // ---- practice page: user groove grid, mixer, kit
     ui.invoke_page_picked(6);
     assert_eq!(ui.get_page(), 6);
-    let cell = |r: usize, st: usize| ui.get_drum_rows().row_data(r).unwrap().cells.row_data(st).unwrap();
+    let cell = |r: usize, st: usize| {
+        ui.get_drum_rows()
+            .row_data(r)
+            .unwrap()
+            .cells
+            .row_data(st)
+            .unwrap()
+    };
     ui.invoke_drum_pattern_picked(8); // Disco: shown, read-only
     assert_eq!(cell(0, 4), 3, "disco kick on beat 2");
     ui.invoke_drum_cell(0, 1, -1);
@@ -209,11 +295,21 @@ fn ui_flows() {
     assert_eq!(cell(0, 2), 0, "right-click clears");
     assert!(!ui.get_user_slot_used());
     ui.invoke_user_len_picked(12);
-    assert_eq!((ui.get_bar_len(), ui.get_drum_rows().row_data(0).unwrap().cells.row_count()), (12, 12));
+    assert_eq!(
+        (
+            ui.get_bar_len(),
+            ui.get_drum_rows().row_data(0).unwrap().cells.row_count()
+        ),
+        (12, 12)
+    );
     ui.invoke_drum_pattern_picked(3);
     ui.invoke_user_copy();
     assert_eq!(ui.get_user_slot(), 1);
-    assert_eq!(ui.get_user_len(), 16, "a copied 16-step groove brings its length");
+    assert_eq!(
+        ui.get_user_len(),
+        16,
+        "a copied 16-step groove brings its length"
+    );
     assert_eq!(cell(1, 4), 3, "funk snare copied into U2");
     let bus = |i: usize| ui.get_mix_bus().row_data(i).unwrap();
     assert_eq!(bus(0).db, "0.0");
@@ -224,7 +320,11 @@ fn ui_flows() {
     ui.invoke_mix_reset(0);
     assert_eq!(bus(0).db, "0.0");
     ui.invoke_mix_set(5, 0.0);
-    assert_eq!(ui.get_mix_kit().row_data(2).unwrap().db, "−∞", "hats fader down");
+    assert_eq!(
+        ui.get_mix_kit().row_data(2).unwrap().db,
+        "−∞",
+        "hats fader down"
+    );
     ui.invoke_kit_set(0, 9);
     assert_eq!(ui.get_kit_tune(), 6, "tune clamps to ±6 st");
     ui.invoke_kit_set(4, 0);
@@ -239,14 +339,21 @@ fn ui_flows() {
     ui.invoke_pedal_knob_step(amp, 0, 1);
     assert!(ui.get_ed_dirty());
     ui.invoke_tone_clicked(1);
-    assert!(ui.get_show_unsaved(), "another preset while dirty asks first");
+    assert!(
+        ui.get_show_unsaved(),
+        "another preset while dirty asks first"
+    );
     assert_eq!(ui.get_ed_name(), first.as_str(), "nothing moved yet");
     ui.invoke_unsaved_choice(2); // cancel
     assert!(!ui.get_show_unsaved() && ui.get_ed_dirty() && ui.get_ed_name() == first.as_str());
     ui.invoke_tone_step(1);
     assert!(ui.get_show_unsaved(), "prev/next ask too");
     ui.invoke_unsaved_choice(0); // save, then go
-    assert_ne!(ui.get_ed_name(), first.as_str(), "save then open the next one");
+    assert_ne!(
+        ui.get_ed_name(),
+        first.as_str(),
+        "save then open the next one"
+    );
     assert!(!ui.get_ed_dirty());
     ui.invoke_tone_clicked(0);
     assert!(!ui.get_ed_dirty(), "the saved edit is what comes back");
@@ -269,7 +376,13 @@ fn ui_flows() {
     ui.invoke_page_picked(2);
     ui.invoke_nav_clicked(set.clone().into());
     let before = Library::open(&root).unwrap();
-    let in_set = before.setlists.iter().find(|s| s.id == set).unwrap().tones.clone();
+    let in_set = before
+        .setlists
+        .iter()
+        .find(|s| s.id == set)
+        .unwrap()
+        .tones
+        .clone();
     ui.invoke_tone_clicked(0);
     let gone = ui.get_ed_name().to_string();
     let total = before.tones.len();
@@ -279,7 +392,11 @@ fn ui_flows() {
     ui.invoke_toast_action_clicked();
     let after = Library::open(&root).unwrap();
     assert_eq!(after.tones.len(), total, "restored from the trash");
-    assert_eq!(after.setlists.iter().find(|s| s.id == set).unwrap().tones, in_set, "and back in its setlist");
+    assert_eq!(
+        after.setlists.iter().find(|s| s.id == set).unwrap().tones,
+        in_set,
+        "and back in its setlist"
+    );
     assert_eq!(ui.get_ed_name(), gone.as_str());
 
     // the setlist step above left the unsaved prompt open; an open dialog silences the shortcuts under test
@@ -292,12 +409,16 @@ fn ui_flows() {
         use slint::platform::WindowEvent;
         let txt: slint::SharedString = t.into();
         if alt {
-            window.dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Alt.into() });
+            window.dispatch_event(WindowEvent::KeyPressed {
+                text: slint::platform::Key::Alt.into(),
+            });
         }
         window.dispatch_event(WindowEvent::KeyPressed { text: txt.clone() });
         window.dispatch_event(WindowEvent::KeyReleased { text: txt });
         if alt {
-            window.dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Alt.into() });
+            window.dispatch_event(WindowEvent::KeyReleased {
+                text: slint::platform::Key::Alt.into(),
+            });
         }
     };
     let chord = |m: slint::platform::Key, t: &str| {
@@ -310,8 +431,12 @@ fn ui_flows() {
     let type_text = |s: &str| {
         use slint::platform::WindowEvent;
         for c in s.chars() {
-            window.dispatch_event(WindowEvent::KeyPressed { text: c.to_string().into() });
-            window.dispatch_event(WindowEvent::KeyReleased { text: c.to_string().into() });
+            window.dispatch_event(WindowEvent::KeyPressed {
+                text: c.to_string().into(),
+            });
+            window.dispatch_event(WindowEvent::KeyReleased {
+                text: c.to_string().into(),
+            });
         }
     };
     ui.invoke_focus_keys();
@@ -322,12 +447,25 @@ fn ui_flows() {
     ui.invoke_pedal_clicked(0);
     let start = ui.get_pedal_selected();
     key(slint::platform::Key::RightArrow, false);
-    assert_eq!(ui.get_pedal_selected(), start + 1, "Right picks the next block");
+    assert_eq!(
+        ui.get_pedal_selected(),
+        start + 1,
+        "Right picks the next block"
+    );
     key(slint::platform::Key::LeftArrow, false);
-    assert_eq!(ui.get_pedal_selected(), start, "Left picks the previous one");
+    assert_eq!(
+        ui.get_pedal_selected(),
+        start,
+        "Left picks the previous one"
+    );
     // Alt+Right moves the picked block one place down the chain (the drop is deferred a tick). The
     // Katana only allows some orders, so walk the movable blocks: at least one must move, by one place.
-    let titles = |ui: &MainWindow| ui.get_pedals().iter().map(|p| p.title.to_string()).collect::<Vec<_>>();
+    let titles = |ui: &MainWindow| {
+        ui.get_pedals()
+            .iter()
+            .map(|p| p.title.to_string())
+            .collect::<Vec<_>>()
+    };
     let mut moved = false;
     for i in 0..ui.get_pedals().row_count() as i32 {
         if !ui.get_pedals().row_data(i as usize).unwrap().movable {
@@ -340,7 +478,11 @@ fn ui_flows() {
         slint::platform::update_timers_and_animations();
         let after = titles(&ui);
         if after != before {
-            assert_eq!(after[i as usize + 1], before[i as usize], "the block moved one place right");
+            assert_eq!(
+                after[i as usize + 1],
+                before[i as usize],
+                "the block moved one place right"
+            );
             moved = true;
             ui.invoke_undo();
             break;
@@ -350,10 +492,22 @@ fn ui_flows() {
 
     // knob by keyboard: 1 picks the first knob of the selected block, Up turns it, Esc lets go
     ui.invoke_pedal_clicked(amp);
-    let norm = |ui: &MainWindow| ui.get_pedals().row_data(amp as usize).unwrap().knobs.row_data(0).unwrap().norm;
+    let norm = |ui: &MainWindow| {
+        ui.get_pedals()
+            .row_data(amp as usize)
+            .unwrap()
+            .knobs
+            .row_data(0)
+            .unwrap()
+            .norm
+    };
     let n0 = norm(&ui);
     key(slint::platform::Key::UpArrow, false);
-    assert_eq!(norm(&ui), n0, "Up without a picked knob leaves the knobs alone");
+    assert_eq!(
+        norm(&ui),
+        n0,
+        "Up without a picked knob leaves the knobs alone"
+    );
     window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "1".into() });
     window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: "1".into() });
     key(slint::platform::Key::DownArrow, false);
@@ -369,14 +523,20 @@ fn ui_flows() {
     chord(slint::platform::Key::Control, "k");
     assert!(ui.get_show_picker(), "Ctrl/Cmd+K opens the finder");
     type_text("2");
-    assert!(ui.get_show_picker(), "typing in the finder does not close it");
+    assert!(
+        ui.get_show_picker(),
+        "typing in the finder does not close it"
+    );
     assert_eq!(ui.get_query(), "2", "the digit went into the search field");
     chord(slint::platform::Key::Control, "2");
     assert_eq!(ui.get_page(), 0, "no shortcut acts while a dialog is open");
     key(slint::platform::Key::Escape, false);
     assert!(!ui.get_show_picker(), "Esc closes the finder");
     chord(slint::platform::Key::Control, "2");
-    assert!((1..=3).contains(&ui.get_page()), "Ctrl/Cmd+2 works after the finder closed");
+    assert!(
+        (1..=3).contains(&ui.get_page()),
+        "Ctrl/Cmd+2 works after the finder closed"
+    );
 
     // plain keys do not reach the rig behind a dialog
     ui.invoke_page_picked(0);
@@ -388,19 +548,41 @@ fn ui_flows() {
     ui.set_show_unsaved(true);
     key(slint::platform::Key::LeftArrow, false);
     type_text(" ");
-    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing behind a dialog");
-    assert_eq!(space.get(), 0, "Space does not run the transport behind a dialog");
+    assert_eq!(
+        ui.get_pedal_selected(),
+        sel,
+        "Left does nothing behind a dialog"
+    );
+    assert_eq!(
+        space.get(),
+        0,
+        "Space does not run the transport behind a dialog"
+    );
     ui.set_show_unsaved(false);
     type_text(" ");
-    assert_eq!(space.get(), 1, "Space works again once the dialog is closed");
+    assert_eq!(
+        space.get(),
+        1,
+        "Space works again once the dialog is closed"
+    );
     ui.set_live_open(true);
     key(slint::platform::Key::LeftArrow, false);
     chord(slint::platform::Key::Control, "k");
-    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing in the Live view");
-    assert!(!ui.get_show_picker(), "Ctrl/Cmd+K does nothing in the Live view");
+    assert_eq!(
+        ui.get_pedal_selected(),
+        sel,
+        "Left does nothing in the Live view"
+    );
+    assert!(
+        !ui.get_show_picker(),
+        "Ctrl/Cmd+K does nothing in the Live view"
+    );
     ui.set_live_open(false);
     chord(slint::platform::Key::Control, "k");
-    assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after Rust closed the Live view");
+    assert!(
+        ui.get_show_picker(),
+        "Ctrl/Cmd+K works after Rust closed the Live view"
+    );
     key(slint::platform::Key::Escape, false);
     assert!(!ui.get_show_picker());
 
@@ -409,9 +591,20 @@ fn ui_flows() {
     key(slint::platform::Key::LeftArrow, false);
     type_text(" ");
     chord(slint::platform::Key::Control, "k");
-    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing behind the write-confirm card");
-    assert_eq!(space.get(), 1, "Space does not run the transport behind the write-confirm card");
-    assert!(!ui.get_show_picker(), "Ctrl/Cmd+K does nothing behind the write-confirm card");
+    assert_eq!(
+        ui.get_pedal_selected(),
+        sel,
+        "Left does nothing behind the write-confirm card"
+    );
+    assert_eq!(
+        space.get(),
+        1,
+        "Space does not run the transport behind the write-confirm card"
+    );
+    assert!(
+        !ui.get_show_picker(),
+        "Ctrl/Cmd+K does nothing behind the write-confirm card"
+    );
     ui.set_confirm_slot(-1);
     ui.set_query("".into());
     ui.invoke_search("".into());
@@ -420,9 +613,20 @@ fn ui_flows() {
     key(slint::platform::Key::LeftArrow, false);
     type_text(" ");
     chord(slint::platform::Key::Control, "k");
-    assert_eq!(ui.get_pedal_selected(), sel, "Left does nothing behind the add-to-setlist card");
-    assert_eq!(space.get(), 1, "Space does not run the transport behind the add-to-setlist card");
-    assert!(!ui.get_show_picker(), "Ctrl/Cmd+K does nothing behind the add-to-setlist card");
+    assert_eq!(
+        ui.get_pedal_selected(),
+        sel,
+        "Left does nothing behind the add-to-setlist card"
+    );
+    assert_eq!(
+        space.get(),
+        1,
+        "Space does not run the transport behind the add-to-setlist card"
+    );
+    assert!(
+        !ui.get_show_picker(),
+        "Ctrl/Cmd+K does nothing behind the add-to-setlist card"
+    );
     ui.set_add_tone(-1);
 
     // a dialog that opens as another closes keeps the focus: Esc cancels the unsaved prompt
@@ -439,7 +643,10 @@ fn ui_flows() {
     ui.invoke_tone_clicked(1);
     assert!(ui.get_show_unsaved());
     key(slint::platform::Key::Escape, false);
-    assert!(!ui.get_show_unsaved(), "Esc cancels the prompt that opened as the finder closed");
+    assert!(
+        !ui.get_show_unsaved(),
+        "Esc cancels the prompt that opened as the finder closed"
+    );
     ui.invoke_revert();
 
     // a page change from a focused text field takes the field away: the shortcuts keep the keyboard
@@ -447,15 +654,27 @@ fn ui_flows() {
     ui.invoke_page_picked(0);
     let click = |x: f32, y: f32| {
         let position = slint::LogicalPosition::new(x, y);
-        window.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left });
-        window.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left });
+        window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+            position,
+            button: slint::platform::PointerEventButton::Left,
+        });
+        window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+            position,
+            button: slint::platform::PointerEventButton::Left,
+        });
     };
     let click_name = || click(260.0, 92.0);
     click_name();
     chord(slint::platform::Key::Control, "2");
-    assert!((1..=3).contains(&ui.get_page()), "Ctrl/Cmd+2 from the name field changes the page");
+    assert!(
+        (1..=3).contains(&ui.get_page()),
+        "Ctrl/Cmd+2 from the name field changes the page"
+    );
     chord(slint::platform::Key::Control, "k");
-    assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after the page change took the focused field away");
+    assert!(
+        ui.get_show_picker(),
+        "Ctrl/Cmd+K works after the page change took the focused field away"
+    );
     key(slint::platform::Key::Escape, false);
 
     // a field that commits on focus loss commits before a shortcut acts
@@ -465,7 +684,11 @@ fn ui_flows() {
     click_name();
     type_text("Q");
     chord(slint::platform::Key::Control, "2");
-    assert!(ui.get_ed_name().contains('Q'), "the typed name survives Ctrl/Cmd+2: {}", ui.get_ed_name());
+    assert!(
+        ui.get_ed_name().contains('Q'),
+        "the typed name survives Ctrl/Cmd+2: {}",
+        ui.get_ed_name()
+    );
     ui.invoke_revert();
     ui.invoke_page_picked(0);
     assert!(!ui.get_ed_dirty());
@@ -473,29 +696,58 @@ fn ui_flows() {
     type_text("W");
     chord(slint::platform::Key::Control, "s");
     let saved = ui.get_ed_name().to_string();
-    assert!(saved.contains('W'), "Ctrl/Cmd+S takes the typed name: {saved}");
+    assert!(
+        saved.contains('W'),
+        "Ctrl/Cmd+S takes the typed name: {saved}"
+    );
     assert!(!ui.get_ed_dirty(), "and saves it");
-    assert!(Library::open(&root).unwrap().tones.iter().any(|t| t.name == saved), "the typed name is on disk");
+    assert!(
+        Library::open(&root)
+            .unwrap()
+            .tones
+            .iter()
+            .any(|t| t.name == saved),
+        "the typed name is on disk"
+    );
     ui.invoke_page_picked(2);
     ui.invoke_nav_clicked(set.clone().into());
     click(360.0, 140.0);
     type_text("T");
     chord(slint::platform::Key::Control, "1");
-    assert_eq!(ui.get_page(), 0, "Ctrl/Cmd+1 from the setlist title opens the rig");
-    let title = Library::open(&root).unwrap().setlists.into_iter().find(|s| s.id == set).unwrap().name;
-    assert!(title.contains('T'), "the typed setlist title survives the page change: {title}");
+    assert_eq!(
+        ui.get_page(),
+        0,
+        "Ctrl/Cmd+1 from the setlist title opens the rig"
+    );
+    let title = Library::open(&root)
+        .unwrap()
+        .setlists
+        .into_iter()
+        .find(|s| s.id == set)
+        .unwrap()
+        .name;
+    assert!(
+        title.contains('T'),
+        "the typed setlist title survives the page change: {title}"
+    );
 
     // a page change that does not go through open-area (sub-nav, looper toggle) also keeps the shortcuts
     ui.invoke_page_picked(0);
     click_name();
     ui.invoke_page_picked(6);
     chord(slint::platform::Key::Control, "k");
-    assert!(ui.get_show_picker(), "Ctrl/Cmd+K works after page-picked took the focused field away");
+    assert!(
+        ui.get_show_picker(),
+        "Ctrl/Cmd+K works after page-picked took the focused field away"
+    );
     ui.set_show_picker(false);
 
-
     // no UI callback in these flows may be lost to a busy app
-    assert_eq!(crate::reentry::dropped_callbacks(), 0, "a UI callback was dropped");
+    assert_eq!(
+        crate::reentry::dropped_callbacks(),
+        0,
+        "a UI callback was dropped"
+    );
 
     drop(ui);
     let _ = std::fs::remove_dir_all(&root);

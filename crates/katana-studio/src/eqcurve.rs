@@ -71,7 +71,12 @@ pub fn paths(db_at: impl Fn(f32) -> f32) -> (String, String) {
         let x = k as f32 / N as f32;
         let f = 20.0 * 1000f32.powf(x);
         let y = (100.0 - db_at(f).clamp(-24.0, 24.0) * 100.0 / 24.0).clamp(0.0, 200.0);
-        c.push_str(&format!("{}{:.1} {:.1} ", if k == 0 { "M" } else { "L" }, x * 1000.0, y));
+        c.push_str(&format!(
+            "{}{:.1} {:.1} ",
+            if k == 0 { "M" } else { "L" },
+            x * 1000.0,
+            y
+        ));
     }
     let fill = format!("{c}L1000 100 L0 100 Z");
     (c.trim_end().to_string(), fill)
@@ -97,14 +102,24 @@ mod tests {
 
     #[test]
     fn flat_is_flat_and_boost_shows() {
-        let p = Para { low_mid: (500.0, 1.0, 0.0), high_mid: (2000.0, 1.0, 0.0), ..Default::default() };
+        let p = Para {
+            low_mid: (500.0, 1.0, 0.0),
+            high_mid: (2000.0, 1.0, 0.0),
+            ..Default::default()
+        };
         for f in [20.0, 100.0, 1000.0, 10000.0] {
             assert!(para_db(&p, f).abs() < 1e-3);
         }
-        let p = Para { low_mid: (500.0, 1.0, 12.0), ..p };
+        let p = Para {
+            low_mid: (500.0, 1.0, 12.0),
+            ..p
+        };
         assert!((para_db(&p, 500.0) - 12.0).abs() < 0.01);
         assert!(para_db(&p, 5000.0) < 1.0);
-        let cut = Para { low_cut: Some(200.0), ..Default::default() };
+        let cut = Para {
+            low_cut: Some(200.0),
+            ..Default::default()
+        };
         assert!(para_db(&cut, 50.0) < -20.0);
         assert!(para_db(&cut, 2000.0) > -0.1);
         let mut b = [0.0; 10];

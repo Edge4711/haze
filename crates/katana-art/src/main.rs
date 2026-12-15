@@ -25,7 +25,10 @@ fn save(dir: &Path, name: &str, w: usize, h: usize, f: impl Fn(f32, f32) -> C) {
             let mut acc = [0f32; 4];
             for sy in 0..SS {
                 for sx in 0..SS {
-                    let c = f(x as f32 + (sx as f32 + 0.5) / SS as f32, y as f32 + (sy as f32 + 0.5) / SS as f32);
+                    let c = f(
+                        x as f32 + (sx as f32 + 0.5) / SS as f32,
+                        y as f32 + (sy as f32 + 0.5) / SS as f32,
+                    );
                     for i in 0..4 {
                         acc[i] += c[i];
                     }
@@ -74,7 +77,12 @@ fn alpha(c: C, a: f32) -> C {
 /// `top` over `bot`, both premultiplied
 fn over(top: C, bot: C) -> C {
     let k = 1.0 - top[3];
-    [top[0] + bot[0] * k, top[1] + bot[1] * k, top[2] + bot[2] * k, top[3] + bot[3] * k]
+    [
+        top[0] + bot[0] * k,
+        top[1] + bot[1] * k,
+        top[2] + bot[2] * k,
+        top[3] + bot[3] * k,
+    ]
 }
 fn norm3(v: [f32; 3]) -> [f32; 3] {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6);
@@ -96,7 +104,9 @@ fn shade(n: [f32; 3], base: C, amb: f32, spec_k: f32, shin: f32) -> C {
 }
 
 fn hash(x: i32, y: i32, seed: u32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x8da6b343) ^ (y as u32).wrapping_mul(0xd8163841) ^ seed.wrapping_mul(0xcb1ab31f);
+    let mut h = (x as u32).wrapping_mul(0x8da6b343)
+        ^ (y as u32).wrapping_mul(0xd8163841)
+        ^ seed.wrapping_mul(0xcb1ab31f);
     h ^= h >> 13;
     h = h.wrapping_mul(0x5bd1e995);
     h ^= h >> 15;
@@ -108,7 +118,11 @@ fn vnoise(x: f32, y: f32, px: i32, py: i32, seed: u32) -> f32 {
     let (fx, fy) = (x - x.floor(), y - y.floor());
     let (ux, uy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
     let g = |i: i32, j: i32| hash(i.rem_euclid(px), j.rem_euclid(py), seed);
-    mix(mix(g(xi, yi), g(xi + 1, yi), ux), mix(g(xi, yi + 1), g(xi + 1, yi + 1), ux), uy)
+    mix(
+        mix(g(xi, yi), g(xi + 1, yi), ux),
+        mix(g(xi, yi + 1), g(xi + 1, yi + 1), ux),
+        uy,
+    )
 }
 fn fbm(x: f32, y: f32, px: i32, py: i32, oct: u32, seed: u32) -> f32 {
     let (mut a, mut f, mut s, mut n) = (0.5, 1, 0.0, 0.0);
@@ -126,7 +140,16 @@ fn fbm(x: f32, y: f32, px: i32, py: i32, oct: u32, seed: u32) -> f32 {
 fn tolex(dir: &Path) {
     let n = 128;
     let cells = 16;
-    let h = |x: f32, y: f32| fbm(x * cells as f32 / n as f32, y * cells as f32 / n as f32, cells, cells, 4, 7);
+    let h = |x: f32, y: f32| {
+        fbm(
+            x * cells as f32 / n as f32,
+            y * cells as f32 / n as f32,
+            cells,
+            cells,
+            4,
+            7,
+        )
+    };
     save(dir, "tolex.png", n, n, |x, y| {
         let e = 0.6;
         let dx = h(x + e, y) - h(x - e, y);
@@ -142,7 +165,8 @@ fn brass(dir: &Path) {
     let (w, h) = (512, 64);
     save(dir, "brass.png", w, h, |x, y| {
         // horizontal brushing: long streaks, rows decorrelated
-        let s = fbm(x / 64.0, y * 1.0, 8, 64, 3, 11) * 0.6 + vnoise(x / 6.0, y * 2.0, 86, 128, 12) * 0.4;
+        let s = fbm(x / 64.0, y * 1.0, 8, 64, 3, 11) * 0.6
+            + vnoise(x / 6.0, y * 2.0, 86, 128, 12) * 0.4;
         let k = 0.88 + (s - 0.5) * 0.30;
         scale(rgb(0.80, 0.645, 0.36), k)
     });
@@ -163,7 +187,11 @@ fn grain(dir: &Path) {
     let n = 128;
     save(dir, "grain.png", n, n, |x, y| {
         let g = hash(x as i32, y as i32, 77) - 0.5;
-        if g > 0.0 { alpha(rgb(1.0, 1.0, 1.0), g * 0.05) } else { alpha(rgb(0.0, 0.0, 0.0), -g * 0.08) }
+        if g > 0.0 {
+            alpha(rgb(1.0, 1.0, 1.0), g * 0.05)
+        } else {
+            alpha(rgb(0.0, 0.0, 0.0), -g * 0.08)
+        }
     });
 }
 
@@ -215,14 +243,21 @@ fn knob(dir: &Path, name: &str, k: KnobStyle) {
         let (px, py) = (x - s / 2.0, y - f * s - s / 2.0);
         let r = (px * px + py * py).sqrt();
         let th = px.atan2(-py); // 0 up, clockwise
-        // contact shadow, offset down-right
+                                // contact shadow, offset down-right
         let (sx, sy) = (px - s * 0.03, py - s * 0.07);
         let sr = (sx * sx + sy * sy).sqrt();
-        let mut c = alpha(rgb(0.0, 0.0, 0.0), 0.6 * (1.0 - sstep(r0 * 0.85, r0 * 1.12, sr)));
+        let mut c = alpha(
+            rgb(0.0, 0.0, 0.0),
+            0.6 * (1.0 - sstep(r0 * 0.85, r0 * 1.12, sr)),
+        );
         if r > r0 {
             return c;
         }
-        let (ux, uy) = if r > 1e-3 { (px / r, py / r) } else { (0.0, 0.0) };
+        let (ux, uy) = if r > 1e-3 {
+            (px / r, py / r)
+        } else {
+            (0.0, 0.0)
+        };
         let tk = th - a;
         if r >= rc {
             // knurled skirt: sloped cone, ridges perturb the normal tangentially
@@ -232,14 +267,23 @@ fn knob(dir: &Path, name: &str, k: KnobStyle) {
             let n = [ux * slope - uy * ridge, uy * slope + ux * ridge, 1.0];
             let mut col = shade(n, k.skirt, 0.30, 0.55, 26.0);
             // rim highlight on the very edge
-            col = add(col, 0.10 * sstep(0.85, 1.0, t) * (-(ux * 0.5 + uy * 0.85)).max(0.0));
+            col = add(
+                col,
+                0.10 * sstep(0.85, 1.0, t) * (-(ux * 0.5 + uy * 0.85)).max(0.0),
+            );
             // pointer line on the skirt top
             if k.cap_kind == Cap::SpunBrass {
                 let d = (px * a.cos() + py * a.sin()).abs(); // distance from pointer ray
                 let along = px * a.sin() - py * a.cos();
                 if along > 0.0 {
                     let w = 1.0 - sstep(s * 0.012, s * 0.03, d);
-                    col = over(alpha(shade([ux * slope, uy * slope, 1.0], k.pointer, 0.55, 0.3, 20.0), w), col);
+                    col = over(
+                        alpha(
+                            shade([ux * slope, uy * slope, 1.0], k.pointer, 0.55, 0.3, 20.0),
+                            w,
+                        ),
+                        col,
+                    );
                 }
             }
             c = over(col, c);
@@ -275,7 +319,11 @@ fn knob(dir: &Path, name: &str, k: KnobStyle) {
         };
         if along > lo && along < hi {
             let w = 1.0 - sstep(s * 0.018, s * 0.045, d);
-            let p = if k.cap_kind == Cap::SpunBrass { rgb(0.18, 0.12, 0.05) } else { k.pointer };
+            let p = if k.cap_kind == Cap::SpunBrass {
+                rgb(0.18, 0.12, 0.05)
+            } else {
+                k.pointer
+            };
             col = over(alpha(p, w), col);
         }
         over(col, c)
@@ -290,7 +338,10 @@ fn footswitch(dir: &Path) {
         let (px, py) = (x - s / 2.0, y - s / 2.0);
         let r = (px * px + py * py).sqrt();
         let (sx, sy) = (px - 1.0, py - 2.5);
-        let mut c = alpha(rgb(0.0, 0.0, 0.0), 0.65 * (1.0 - sstep(15.0, 19.5, (sx * sx + sy * sy).sqrt())));
+        let mut c = alpha(
+            rgb(0.0, 0.0, 0.0),
+            0.65 * (1.0 - sstep(15.0, 19.5, (sx * sx + sy * sy).sqrt())),
+        );
         // hex nut
         let hex = {
             let (ax, ay) = (px.abs(), py.abs());
@@ -348,7 +399,11 @@ fn led(dir: &Path, name: &str, col: Option<[f32; 3]>) {
             let lens = match col {
                 Some(k) => {
                     let hot = 1.0 - sstep(0.0, 3.2, r);
-                    rgb(mix(k[0], 1.0, hot * 0.75), mix(k[1], 1.0, hot * 0.75), mix(k[2], 1.0, hot * 0.75))
+                    rgb(
+                        mix(k[0], 1.0, hot * 0.75),
+                        mix(k[1], 1.0, hot * 0.75),
+                        mix(k[2], 1.0, hot * 0.75),
+                    )
                 }
                 None => rgb(0.10, 0.09, 0.085),
             };
@@ -378,8 +433,16 @@ fn jewel(dir: &Path, name: &str, on: bool) {
             // 8 faceted segments + table
             let facet = ((th / (PI / 4.0)).floor() + 0.5) * (PI / 4.0);
             let t = r / 10.0;
-            let n = if t < 0.45 { [0.0, 0.0, 1.0] } else { [facet.sin() * 0.7, -facet.cos() * 0.7, 1.0] };
-            let base = if on { rgb(0.95, 0.12, 0.05) } else { rgb(0.28, 0.04, 0.03) };
+            let n = if t < 0.45 {
+                [0.0, 0.0, 1.0]
+            } else {
+                [facet.sin() * 0.7, -facet.cos() * 0.7, 1.0]
+            };
+            let base = if on {
+                rgb(0.95, 0.12, 0.05)
+            } else {
+                rgb(0.28, 0.04, 0.03)
+            };
             let mut col = shade(n, base, if on { 0.85 } else { 0.4 }, 0.9, 40.0);
             if on {
                 col = add(col, (1.0 - sstep(0.0, 0.5, t)) * 0.35);
@@ -395,14 +458,26 @@ fn jack(dir: &Path) {
     save(dir, "jack.png", 26, 26, |x, y| {
         let (px, py) = (x - s / 2.0, y - s / 2.0);
         let r = (px * px + py * py).sqrt();
-        let mut c = alpha(rgb(0.0, 0.0, 0.0), 0.5 * (1.0 - sstep(9.0, 12.5, ((px - 1.0).powi(2) + (py - 2.0).powi(2)).sqrt())));
+        let mut c = alpha(
+            rgb(0.0, 0.0, 0.0),
+            0.5 * (1.0 - sstep(9.0, 12.5, ((px - 1.0).powi(2) + (py - 2.0).powi(2)).sqrt())),
+        );
         let hex = {
             let (ax, ay) = (px.abs(), py.abs());
             (ax * 0.866 + ay * 0.5).max(ay)
         };
         if hex < 10.5 {
             let e = sstep(8.5, 10.5, hex);
-            c = over(shade([px / 10.5 * e, py / 10.5 * e, 1.0], rgb(0.62, 0.62, 0.63), 0.45, 0.7, 24.0), c);
+            c = over(
+                shade(
+                    [px / 10.5 * e, py / 10.5 * e, 1.0],
+                    rgb(0.62, 0.62, 0.63),
+                    0.45,
+                    0.7,
+                    24.0,
+                ),
+                c,
+            );
         }
         if r < 7.0 {
             let n = [px / 7.0 * 0.7, py / 7.0 * 0.7, 1.0];
@@ -423,7 +498,8 @@ fn pedal_overlay(dir: &Path, w: usize, h: usize, rad: f32, groove: f32) {
         // rounded-rect SDF (positive inside)
         let qx = (x - wf / 2.0).abs() - (wf / 2.0 - rad);
         let qy = (y - hf / 2.0).abs() - (hf / 2.0 - rad);
-        let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - rad;
+        let outside =
+            (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - rad;
         let d = -outside;
         if d < 0.0 {
             return [0.0; 4];
@@ -440,7 +516,14 @@ fn pedal_overlay(dir: &Path, w: usize, h: usize, rad: f32, groove: f32) {
         c = over(white(0.07 * (-band * band).exp()), c);
         // powder-coat grain
         let g = hash(x as i32, y as i32, 99) - 0.5;
-        c = over(if g > 0.0 { white(g * 0.07) } else { black(-g * 0.10) }, c);
+        c = over(
+            if g > 0.0 {
+                white(g * 0.07)
+            } else {
+                black(-g * 0.10)
+            },
+            c,
+        );
         // edge bevel: SDF gradient as outward normal
         let e = 0.5;
         let sd = |x: f32, y: f32| {
@@ -458,7 +541,7 @@ fn pedal_overlay(dir: &Path, w: usize, h: usize, rad: f32, groove: f32) {
             c = over(black(0.6 * b * lit), c);
         }
         c = over(black(0.8 * (1.0 - sstep(0.0, 0.9, d))), c); // crisp outline
-        // hinge groove between control deck and treadle
+                                                              // hinge groove between control deck and treadle
         if y >= groove && y < groove + 1.0 {
             c = over(black(0.45), c);
         } else if y >= groove + 1.0 && y < groove + 2.0 {
@@ -483,11 +566,15 @@ fn pedal_overlay(dir: &Path, w: usize, h: usize, rad: f32, groove: f32) {
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("tex") {
-        let out = std::env::args().nth(2).unwrap_or_else(|| "crates/katana-studio/ui/tex".into());
+        let out = std::env::args()
+            .nth(2)
+            .unwrap_or_else(|| "crates/katana-studio/ui/tex".into());
         std::fs::create_dir_all(&out).unwrap();
         return tex::run(Path::new(&out));
     }
-    let out = std::env::args().nth(1).unwrap_or_else(|| "crates/katana-studio/ui/art".into());
+    let out = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "crates/katana-studio/ui/art".into());
     let dir = Path::new(&out);
     std::fs::create_dir_all(dir).unwrap();
     tolex(dir);
@@ -498,22 +585,54 @@ fn main() {
     knob(
         dir,
         "knob-amp.png",
-        KnobStyle { size: 60, frames: 64, cap: 0.60, ridges: 30.0, skirt: rgb(0.075, 0.072, 0.07), cap_kind: Cap::SpunBrass, pointer: rgb(0.95, 0.92, 0.85) },
+        KnobStyle {
+            size: 60,
+            frames: 64,
+            cap: 0.60,
+            ridges: 30.0,
+            skirt: rgb(0.075, 0.072, 0.07),
+            cap_kind: Cap::SpunBrass,
+            pointer: rgb(0.95, 0.92, 0.85),
+        },
     );
     knob(
         dir,
         "knob-black.png",
-        KnobStyle { size: 26, frames: 64, cap: 0.70, ridges: 18.0, skirt: rgb(0.06, 0.06, 0.06), cap_kind: Cap::BlackGloss, pointer: rgb(0.96, 0.96, 0.96) },
+        KnobStyle {
+            size: 26,
+            frames: 64,
+            cap: 0.70,
+            ridges: 18.0,
+            skirt: rgb(0.06, 0.06, 0.06),
+            cap_kind: Cap::BlackGloss,
+            pointer: rgb(0.96, 0.96, 0.96),
+        },
     );
     knob(
         dir,
         "knob-cream.png",
-        KnobStyle { size: 26, frames: 64, cap: 0.70, ridges: 18.0, skirt: rgb(0.06, 0.06, 0.06), cap_kind: Cap::Cream, pointer: rgb(0.08, 0.08, 0.08) },
+        KnobStyle {
+            size: 26,
+            frames: 64,
+            cap: 0.70,
+            ridges: 18.0,
+            skirt: rgb(0.06, 0.06, 0.06),
+            cap_kind: Cap::Cream,
+            pointer: rgb(0.08, 0.08, 0.08),
+        },
     );
     knob(
         dir,
         "knob-insp.png",
-        KnobStyle { size: 48, frames: 64, cap: 0.68, ridges: 24.0, skirt: rgb(0.06, 0.06, 0.06), cap_kind: Cap::BlackGloss, pointer: rgb(0.96, 0.96, 0.96) },
+        KnobStyle {
+            size: 48,
+            frames: 64,
+            cap: 0.68,
+            ridges: 24.0,
+            skirt: rgb(0.06, 0.06, 0.06),
+            cap_kind: Cap::BlackGloss,
+            pointer: rgb(0.96, 0.96, 0.96),
+        },
     );
     footswitch(dir);
     led(dir, "led-off.png", None);

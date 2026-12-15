@@ -69,7 +69,12 @@ fn brushed(dir: &Path) {
         let c = vnoise(x / 16.0, row, 64, h as i32, 23) - 0.5;
         // a few deeper scratches
         let deep = (vnoise(x / 128.0, row, 8, h as i32, 24) - 0.5).max(0.0) * 2.0;
-        let deep = deep.powi(3) * if hash(0, row as i32, 25) > 0.85 { 1.0 } else { 0.0 };
+        let deep = deep.powi(3)
+            * if hash(0, row as i32, 25) > 0.85 {
+                1.0
+            } else {
+                0.0
+            };
         let sparkle = hash(x as i32, y as i32, 26) - 0.5;
         // soft vertical swell so the plate does not look printed
         let swell = (fbm(x / 512.0, y / 64.0, 2, 2, 2, 27) - 0.5) * 0.010;
@@ -119,7 +124,12 @@ fn rosewood(dir: &Path) {
         let fig = fbm(x / 128.0, y / 48.0, 4, 2, 2, 44) - 0.5;
         // pores: sparse short dashes along the grain
         let pore = vnoise(x / 6.0, y, 85, 96, 45);
-        let pore = sstep(0.78, 0.9, pore) * if hash(0, y as i32, 46) > 0.55 { 1.0 } else { 0.4 };
+        let pore = sstep(0.78, 0.9, pore)
+            * if hash(0, y as i32, 46) > 0.55 {
+                1.0
+            } else {
+                0.4
+            };
         let grain = hash(x as i32, y as i32, 47) - 0.5;
         let v = 0.135 + g1 * 0.030 + g2 * 0.016 + fig * 0.035 - pore * 0.045 + grain * 0.006;
         rgb(v * 1.30, v * 0.78, v * 0.58)

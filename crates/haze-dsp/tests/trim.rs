@@ -19,7 +19,11 @@ fn strum(t: f32, amp: f32, n: &mut u32) -> f32 {
     let hiss = 0.0003 * ((*n as f32 / u32::MAX as f32) * 2.0 - 1.0);
     let tt = t % 0.5;
     let env = amp * (-tt / 0.4).exp();
-    env * [110.0, 165.0, 220.0, 277.0].iter().map(|f| (std::f32::consts::TAU * f * t).sin() * 0.25).sum::<f32>() + hiss
+    env * [110.0, 165.0, 220.0, 277.0]
+        .iter()
+        .map(|f| (std::f32::consts::TAU * f * t).sin() * 0.25)
+        .sum::<f32>()
+        + hiss
 }
 
 fn peak(x: &[f32]) -> f32 {
@@ -31,9 +35,14 @@ fn quiet_interface_reaches_the_voiced_level() {
     // guitar peaking at −32 dBFS, as on a cautious interface gain
     let mut t = Trim::new(FS);
     let mut n = 1;
-    let y: Vec<f32> = (0..(FS * 14.0) as usize).map(|i| t.tick(strum(i as f32 / FS, 0.025, &mut n))).collect();
+    let y: Vec<f32> = (0..(FS * 14.0) as usize)
+        .map(|i| t.tick(strum(i as f32 / FS, 0.025, &mut n)))
+        .collect();
     let late = db(peak(&y[(FS * 12.0) as usize..]));
-    eprintln!("peaks after 10 s: {late:.1} dBFS, gain {:.1} dB", db(t.gain()));
+    eprintln!(
+        "peaks after 10 s: {late:.1} dBFS, gain {:.1} dB",
+        db(t.gain())
+    );
     assert!((-11.0..-7.0).contains(&late));
 }
 
@@ -50,7 +59,10 @@ fn picking_dynamics_survive() {
         .collect();
     let loud = peak(&y[(FS * 10.0) as usize..(FS * 12.0) as usize]);
     let soft = peak(&y[(FS * 28.0) as usize..]);
-    eprintln!("soft passage {:.1} dB under the loud one after 18 s", db(loud / soft));
+    eprintln!(
+        "soft passage {:.1} dB under the loud one after 18 s",
+        db(loud / soft)
+    );
     assert!(db(loud / soft) > 10.0);
 }
 
@@ -69,6 +81,10 @@ fn silence_never_winds_the_gain_up() {
         n ^= n << 5;
         t.tick(0.0003 * ((n as f32 / u32::MAX as f32) * 2.0 - 1.0));
     }
-    eprintln!("gain {:.1} dB before the break, {:.1} dB after a minute of hiss", db(before), db(t.gain()));
+    eprintln!(
+        "gain {:.1} dB before the break, {:.1} dB after a minute of hiss",
+        db(before),
+        db(t.gain())
+    );
     assert!((db(t.gain()) - db(before)).abs() < 0.5);
 }

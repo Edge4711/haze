@@ -26,21 +26,21 @@
 mod app;
 mod bench;
 mod check;
-mod panel;
-mod snapshot;
 mod eqcurve;
+mod history;
+mod irlib;
+mod neck;
+mod panel;
 mod pcfx;
 mod practice;
 mod reentry;
-mod history;
-mod irlib;
+mod snapshot;
 mod t3k;
 mod telemetry;
-mod update;
-mod neck;
 mod templates;
 #[cfg(test)]
 mod uitest;
+mod update;
 
 use katana_core::Library;
 
@@ -50,7 +50,9 @@ slint::include_modules!();
 /// parent already gave us handles (pipes from `snapshot-check`, redirects).
 #[cfg(windows)]
 fn attach_console() {
-    use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE,
+    };
     unsafe {
         if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
             AttachConsole(ATTACH_PARENT_PROCESS);
@@ -64,7 +66,9 @@ fn main() {
     if !args.is_empty() {
         attach_console();
     }
-    let root = std::env::var_os("KATANA_STUDIO_LIBRARY").map(Into::into).unwrap_or_else(Library::default_root);
+    let root = std::env::var_os("KATANA_STUDIO_LIBRARY")
+        .map(Into::into)
+        .unwrap_or_else(Library::default_root);
     let mut lib = match Library::open(&root) {
         Ok(l) => l,
         Err(e) => {
@@ -74,16 +78,24 @@ fn main() {
     };
     match args.first().map(String::as_str) {
         Some("import") => {
-            let Some(p) = args.get(1) else { return eprintln!("użycie: haze import <plik.tsl|folder>") };
+            let Some(p) = args.get(1) else {
+                return eprintln!("użycie: haze import <plik.tsl|folder>");
+            };
             let p = std::path::Path::new(p);
-            let r = if p.join("ID_LIST").exists() { lib.import_bts_pref_dir(p) } else { lib.import_tsl_file(p) };
+            let r = if p.join("ID_LIST").exists() {
+                lib.import_bts_pref_dir(p)
+            } else {
+                lib.import_tsl_file(p)
+            };
             report(r);
         }
         Some("import-windows") => {
             let dirs = app::find_bts_dirs();
             if dirs.is_empty() {
                 if cfg!(windows) {
-                    eprintln!("Nie znaleziono biblioteki BOSS Tone Studio w %LOCALAPPDATA%\\Roland.");
+                    eprintln!(
+                        "Nie znaleziono biblioteki BOSS Tone Studio w %LOCALAPPDATA%\\Roland."
+                    );
                 } else if cfg!(target_os = "macos") {
                     eprintln!("Nie znaleziono BOSS Tone Studio w ~/Library/Application Support/Roland ani na zamontowanych woluminach (/Volumes).");
                 } else {
@@ -101,7 +113,12 @@ fn main() {
                 let s = t.patch.summary();
                 println!("{:<17} {:<18} {}", s.name, s.amp, t.origin);
             }
-            println!("— {} brzmień, {} setlist · {}", lib.tones.len(), lib.setlists.len(), lib.root().display());
+            println!(
+                "— {} brzmień, {} setlist · {}",
+                lib.tones.len(),
+                lib.setlists.len(),
+                lib.root().display()
+            );
         }
         Some("fixture") => {
             // the library the snapshot views render against, kept on disk for `--png` experiments
@@ -113,22 +130,41 @@ fn main() {
         }
         Some("bench") => {
             std::env::set_var("KATANA_NO_DEVICE", "1");
-            let (w, h) = args.get(1).and_then(|v| v.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1440, 900));
+            let (w, h) = args
+                .get(1)
+                .and_then(|v| v.split_once('x'))
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                .unwrap_or((1440, 900));
             bench::run(lib, w, h);
         }
         Some("snapshot-check") => {
-            let dir = args.get(1).filter(|a| !a.starts_with("--")).map_or("crates/katana-studio/tests/golden", String::as_str);
-            let ok = check::run(std::path::Path::new(dir), args.iter().any(|a| a == "--update"));
+            let dir = args
+                .get(1)
+                .filter(|a| !a.starts_with("--"))
+                .map_or("crates/katana-studio/tests/golden", String::as_str);
+            let ok = check::run(
+                std::path::Path::new(dir),
+                args.iter().any(|a| a == "--update"),
+            );
             std::process::exit(if ok { 0 } else { 1 });
         }
         Some("--png") => {
             let out = args.get(1).cloned().unwrap_or_else(|| "haze.png".into());
-            let tab = args.iter().position(|a| a == "--tab").and_then(|i| args.get(i + 1)).and_then(|t| t.parse().ok()).unwrap_or(-1);
+            let tab = args
+                .iter()
+                .position(|a| a == "--tab")
+                .and_then(|i| args.get(i + 1))
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(-1);
             std::env::set_var("KATANA_NO_DEVICE", "1");
-            let hover = args.iter().position(|a| a == "--hover").and_then(|i| args.get(i + 1)).and_then(|v| {
-                let (x, y) = v.split_once(',')?;
-                Some((x.parse().ok()?, y.parse().ok()?))
-            });
+            let hover = args
+                .iter()
+                .position(|a| a == "--hover")
+                .and_then(|i| args.get(i + 1))
+                .and_then(|v| {
+                    let (x, y) = v.split_once(',')?;
+                    Some((x.parse().ok()?, y.parse().ok()?))
+                });
             let (w, h) = args
                 .iter()
                 .position(|a| a == "--size")
@@ -142,11 +178,21 @@ fn main() {
         }
         Some("dsp-render") => {
             // offline render of the built-in DI riff through the PC chain (drive, cab, delay, reverb)
-            let out = args.get(1).cloned().unwrap_or_else(|| "haze-dsp.wav".into());
+            let out = args
+                .get(1)
+                .cloned()
+                .unwrap_or_else(|| "haze-dsp.wav".into());
             let secs: f32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(9.6);
             let p = std::sync::Arc::new(haze_dsp::Params::default());
             use haze_dsp::P;
-            for (k, v) in [(P::DriveOn, 1.0), (P::AmpVoicing, 3.0), (P::AmpGain, 0.6), (P::DelayOn, 1.0), (P::ReverbOn, 1.0), (P::ModOn, 1.0)] {
+            for (k, v) in [
+                (P::DriveOn, 1.0),
+                (P::AmpVoicing, 3.0),
+                (P::AmpGain, 0.6),
+                (P::DelayOn, 1.0),
+                (P::ReverbOn, 1.0),
+                (P::ModOn, 1.0),
+            ] {
                 p.set(k, v);
             }
             let fs = 48000;
@@ -154,7 +200,10 @@ fn main() {
             let buf = haze_dsp::render_offline(p, fs as f32, secs);
             let el = t.elapsed();
             match haze_dsp::write_wav(std::path::Path::new(&out), fs, &buf) {
-                Ok(()) => println!("{out}: {secs} s, rendered in {:.0} ms", el.as_secs_f32() * 1000.0),
+                Ok(()) => println!(
+                    "{out}: {secs} s, rendered in {:.0} ms",
+                    el.as_secs_f32() * 1000.0
+                ),
                 Err(e) => eprintln!("{e}"),
             }
         }
@@ -162,7 +211,13 @@ fn main() {
             for (k, inp) in [("wejścia", true), ("wyjścia", false)] {
                 println!("{k}:");
                 for d in haze_dsp::list_devices(inp) {
-                    println!("  {:<28} {}{}{}", d.id, d.label, if d.mic { "  [mikrofon?]" } else { "" }, if d.busy { "  [zajęte]" } else { "" });
+                    println!(
+                        "  {:<28} {}{}{}",
+                        d.id,
+                        d.label,
+                        if d.mic { "  [mikrofon?]" } else { "" },
+                        if d.busy { "  [zajęte]" } else { "" }
+                    );
                 }
             }
         }
@@ -172,18 +227,28 @@ fn main() {
             let mut rest: Vec<String> = args[1..].to_vec();
             let nam = rest.iter().position(|a| a == "--nam").map(|i| {
                 rest.remove(i);
-                if i < rest.len() { rest.remove(i) } else { "standard".into() }
+                if i < rest.len() {
+                    rest.remove(i)
+                } else {
+                    "standard".into()
+                }
             });
             let p = std::sync::Arc::new(haze_dsp::Params::default());
             p.set(haze_dsp::P::Source, 1.0);
             p.set(haze_dsp::P::OutGainDb, -120.0);
-            let cfg = haze_dsp::Config { input: rest.first().cloned(), ..Default::default() };
+            let cfg = haze_dsp::Config {
+                input: rest.first().cloned(),
+                ..Default::default()
+            };
             match haze_dsp::Engine::start(p.clone(), &cfg) {
                 Ok(mut e) => {
                     if let Some(spec) = &nam {
                         match nam_model(spec, e.fs()) {
                             Ok(a) => {
-                                println!("NAM: {} ({}, {} MAC/sample)", a.name, a.model.architecture, a.model.macs);
+                                println!(
+                                    "NAM: {} ({}, {} MAC/sample)",
+                                    a.name, a.model.architecture, a.model.macs
+                                );
                                 e.send(haze_dsp::Cmd::SetNam(Some(Box::new(a))));
                                 p.set(haze_dsp::P::NamOn, 1.0);
                             }
@@ -196,7 +261,11 @@ fn main() {
                         std::thread::sleep(std::time::Duration::from_millis(100));
                         worst = worst.max(e.load());
                     }
-                    println!("callback load peak {:.1}%, xruns {}", worst * 100.0, e.meters.xruns.load(std::sync::atomic::Ordering::Relaxed));
+                    println!(
+                        "callback load peak {:.1}%, xruns {}",
+                        worst * 100.0,
+                        e.meters.xruns.load(std::sync::atomic::Ordering::Relaxed)
+                    );
                 }
                 Err(e) => eprintln!("engine: {e}"),
             }
@@ -206,9 +275,16 @@ fn main() {
             let (fs, block, secs) = (48000.0, 64, 5.0);
             let budget = block as f64 / fs as f64;
             // best of three runs: other load on the machine only ever adds time
-            let best = |f: &dyn Fn() -> (f64, f64)| (0..3).map(|_| f()).fold((f64::MAX, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+            let best = |f: &dyn Fn() -> (f64, f64)| {
+                (0..3)
+                    .map(|_| f())
+                    .fold((f64::MAX, 0.0), |a, b| if b.0 < a.0 { b } else { a })
+            };
             let base = best(&|| haze_dsp::nam::bench_chain(None, fs, block, secs));
-            println!("48 kHz, {block} frames ({:.3} ms per callback), best of 3 × {secs} s of audio", budget * 1e3);
+            println!(
+                "48 kHz, {block} frames ({:.3} ms per callback), best of 3 × {secs} s of audio",
+                budget * 1e3
+            );
             let row = |name: &str, macs: usize, (cpu, audio): (f64, f64)| {
                 println!(
                     "{name:<28} {macs:>6} MAC/sample  {:>7.1} µs/callback  {:>5.1} % of one core",
@@ -217,14 +293,27 @@ fn main() {
                 )
             };
             row("modelled amp (no NAM)", 0, base);
-            let specs: Vec<String> = if args.len() > 1 { args[1..].to_vec() } else { ["standard", "lite", "feather", "nano"].map(String::from).to_vec() };
+            let specs: Vec<String> = if args.len() > 1 {
+                args[1..].to_vec()
+            } else {
+                ["standard", "lite", "feather", "nano"]
+                    .map(String::from)
+                    .to_vec()
+            };
             for spec in specs {
                 match nam_model(&spec, fs) {
                     Ok(_) => {
                         let load = || nam_model(&spec, fs).expect("loaded once already");
                         let a = load();
-                        let (name, macs) = (format!("{} ({})", a.name, a.model.architecture), a.model.macs);
-                        row(&name, macs, best(&|| haze_dsp::nam::bench_chain(Some(load()), fs, block, secs)));
+                        let (name, macs) = (
+                            format!("{} ({})", a.name, a.model.architecture),
+                            a.model.macs,
+                        );
+                        row(
+                            &name,
+                            macs,
+                            best(&|| haze_dsp::nam::bench_chain(Some(load()), fs, block, secs)),
+                        );
                     }
                     Err(e) => eprintln!("{spec}: {e}"),
                 }
@@ -238,7 +327,10 @@ fn main() {
                 Ok(txt) => {
                     let out = std::path::Path::new("haze-sysex-dump.txt");
                     match std::fs::write(out, &txt) {
-                        Ok(()) => println!("{txt}\nzapisane: {} (dołącz do zgłoszenia na GitHubie)", out.display()),
+                        Ok(()) => println!(
+                            "{txt}\nzapisane: {} (dołącz do zgłoszenia na GitHubie)",
+                            out.display()
+                        ),
                         Err(e) => println!("{txt}\nnie mogę zapisać {}: {e}", out.display()),
                     }
                 }
@@ -249,9 +341,15 @@ fn main() {
             }
         }
         Some("import-ir") => {
-            let Some(p) = args.get(1) else { return eprintln!("użycie: haze import-ir <plik.wav|folder>") };
+            let Some(p) = args.get(1) else {
+                return eprintln!("użycie: haze import-ir <plik.wav|folder>");
+            };
             match irlib::import(lib.root(), std::path::Path::new(p)) {
-                Ok(v) => println!("IR w bibliotece: {} · {}", v.len(), irlib::dir(lib.root()).display()),
+                Ok(v) => println!(
+                    "IR w bibliotece: {} · {}",
+                    v.len(),
+                    irlib::dir(lib.root()).display()
+                ),
                 Err(e) => {
                     eprintln!("błąd importu IR: {e}");
                     std::process::exit(1);
@@ -273,7 +371,11 @@ fn main() {
             };
             // `haze tone3000 --amp`: a NAM amp capture instead of an IR pack
             let amp = args.iter().any(|a| a == "--amp");
-            let (dir, kind) = if amp { (irlib::nam_dir(lib.root()), t3k::Kind::Nam) } else { (irlib::dir(lib.root()), t3k::Kind::Ir) };
+            let (dir, kind) = if amp {
+                (irlib::nam_dir(lib.root()), t3k::Kind::Nam)
+            } else {
+                (irlib::dir(lib.root()), t3k::Kind::Ir)
+            };
             match t3k::pick(&dir, &id, kind, &|m| eprintln!("{m}")) {
                 Ok(p) => {
                     println!("{}", p.credit.line());
@@ -288,12 +390,16 @@ fn main() {
             }
         }
         Some("dump") => {
-            let Some(q) = args.get(1) else { return eprintln!("użycie: haze dump <brzmienie>") };
+            let Some(q) = args.get(1) else {
+                return eprintln!("użycie: haze dump <brzmienie>");
+            };
             dump(&find_tone(&lib, q).patch);
         }
         Some("derive") => {
             let (Some(base), Some(name)) = (args.get(1), args.get(2)) else {
-                return eprintln!("użycie: haze derive <bazowe brzmienie> <nowa nazwa> BLOK.PRM=wartość…");
+                return eprintln!(
+                    "użycie: haze derive <bazowe brzmienie> <nowa nazwa> BLOK.PRM=wartość…"
+                );
             };
             derive(&mut lib, base, name, &args[3..]);
         }
@@ -333,10 +439,17 @@ fn probe(lib: &Library, tone: Option<&str>) {
         }
     };
     dev.send(Cmd::Connect);
-    if let Event::Connected { port, identity, model } = wait("połączenie", &mut |e| matches!(e, Event::Connected { .. })) {
+    if let Event::Connected {
+        port,
+        identity,
+        model,
+    } = wait("połączenie", &mut |e| {
+        matches!(e, Event::Connected { .. })
+    }) {
         println!("połączono: {port} · {} · {}", identity.hex(), model.label());
     }
-    if let Event::SlotNames(n) = wait("nazwy kanałów", &mut |e| matches!(e, Event::SlotNames(_))) {
+    if let Event::SlotNames(n) = wait("nazwy kanałów", &mut |e| matches!(e, Event::SlotNames(_)))
+    {
         println!("kanały: {}", n.join(" | "));
     }
     if let Event::TempPatch(p) = wait("bufor", &mut |e| matches!(e, Event::TempPatch(_))) {
@@ -344,7 +457,11 @@ fn probe(lib: &Library, tone: Option<&str>) {
     }
     let Some(q) = tone else { return };
     let q = q.to_lowercase();
-    let Some(t) = lib.tones.iter().find(|t| t.name.to_lowercase().contains(&q)) else {
+    let Some(t) = lib
+        .tones
+        .iter()
+        .find(|t| t.name.to_lowercase().contains(&q))
+    else {
         eprintln!("nie ma brzmienia „{q}”");
         std::process::exit(2);
     };
@@ -359,14 +476,25 @@ fn probe(lib: &Library, tone: Option<&str>) {
         Ok(s) if s.starts_with("poke:") => {
             let (r, v) = s[5..].split_once('=').unwrap();
             std::thread::sleep(Duration::from_millis(300));
-            dev.send(Cmd::Param { rel: r.parse().unwrap(), data: vec![v.parse().unwrap()] });
+            dev.send(Cmd::Param {
+                rel: r.parse().unwrap(),
+                data: vec![v.parse().unwrap()],
+            });
         }
         _ => {}
     }
     dev.send(Cmd::ReadTemp);
-    if let Event::TempPatch(p) = wait("odczyt po wysłaniu", &mut |e| matches!(e, Event::TempPatch(_))) {
+    if let Event::TempPatch(p) = wait("odczyt po wysłaniu", &mut |e| {
+        matches!(e, Event::TempPatch(_))
+    }) {
         let same = p.same_sound(&t.patch);
-        println!("wysłano: {} · wzmacniacz gra: {} · zgodne bajt w bajt: {} · {:?}", t.name, p.name(), same, t0.elapsed());
+        println!(
+            "wysłano: {} · wzmacniacz gra: {} · zgodne bajt w bajt: {} · {:?}",
+            t.name,
+            p.name(),
+            same,
+            t0.elapsed()
+        );
         if !same {
             for i in 0..p.defs().len().min(t.patch.defs().len()) {
                 if p.block(i) != t.patch.block(i) {
@@ -378,7 +506,11 @@ fn probe(lib: &Library, tone: Option<&str>) {
                         .enumerate()
                         .filter(|(_, (a, b))| a != b)
                         .map(|(o, (a, s))| {
-                            let n = b.params.iter().find(|d| d.off as usize == o).map_or("?", |d| d.name);
+                            let n = b
+                                .params
+                                .iter()
+                                .find(|d| d.off as usize == o)
+                                .map_or("?", |d| d.name);
                             format!("{o}:{n} wysł={s} jest={a}")
                         })
                         .collect();
@@ -394,10 +526,16 @@ fn probe(lib: &Library, tone: Option<&str>) {
 fn find_tone<'a>(lib: &'a Library, q: &str) -> &'a katana_core::library::Tone {
     let q = q.to_lowercase();
     let exact = lib.tones.iter().find(|t| t.name.to_lowercase() == q);
-    exact.or_else(|| lib.tones.iter().find(|t| t.name.to_lowercase().contains(&q))).unwrap_or_else(|| {
-        eprintln!("nie ma brzmienia „{q}”");
-        std::process::exit(2);
-    })
+    exact
+        .or_else(|| {
+            lib.tones
+                .iter()
+                .find(|t| t.name.to_lowercase().contains(&q))
+        })
+        .unwrap_or_else(|| {
+            eprintln!("nie ma brzmienia „{q}”");
+            std::process::exit(2);
+        })
 }
 
 /// Every parameter of a patch as BLOCK.PRM=value (label for lists), the syntax `derive` takes.
@@ -405,9 +543,16 @@ fn dump(p: &katana_core::Patch) {
     use katana_core::map::ParamRef;
     for (b, bd) in p.defs().iter().enumerate() {
         for d in bd.params.iter().filter(|d| !d.prm.is_empty()) {
-            let v = p.get(ParamRef { model: p.model(), block: b, param: d });
+            let v = p.get(ParamRef {
+                model: p.model(),
+                block: b,
+                param: d,
+            });
             let l = d.label(v).map(|l| format!("  ({l})")).unwrap_or_default();
-            println!("{}.{}={v}{l}   [{}..{}] {}", bd.key, d.prm, d.min, d.max, d.name);
+            println!(
+                "{}.{}={v}{l}   [{}..{}] {}",
+                bd.key, d.prm, d.min, d.max, d.name
+            );
         }
     }
 }
@@ -418,15 +563,35 @@ fn derive(lib: &mut Library, base: &str, name: &str, sets: &[String]) {
     let mut p = find_tone(lib, base).patch.clone();
     let model = p.model();
     for kv in sets {
-        let Some((k, v)) = kv.split_once('=') else { return eprintln!("zły zapis: {kv}") };
-        let Some((bk, prm)) = k.split_once('.') else { return eprintln!("zły klucz: {k}") };
-        let found = model.blocks().iter().enumerate().find(|(_, b)| b.key == bk).and_then(|(b, bd)| {
-            bd.params.iter().find(|d| d.prm == prm).map(|d| ParamRef { model, block: b, param: d })
-        });
-        let Some(r) = found else { return eprintln!("nie ma parametru {k}") };
+        let Some((k, v)) = kv.split_once('=') else {
+            return eprintln!("zły zapis: {kv}");
+        };
+        let Some((bk, prm)) = k.split_once('.') else {
+            return eprintln!("zły klucz: {k}");
+        };
+        let found = model
+            .blocks()
+            .iter()
+            .enumerate()
+            .find(|(_, b)| b.key == bk)
+            .and_then(|(b, bd)| {
+                bd.params.iter().find(|d| d.prm == prm).map(|d| ParamRef {
+                    model,
+                    block: b,
+                    param: d,
+                })
+            });
+        let Some(r) = found else {
+            return eprintln!("nie ma parametru {k}");
+        };
         let v: i16 = match v.parse() {
             Ok(n) => n,
-            Err(_) => match r.param.labels.iter().find(|(_, l)| l.eq_ignore_ascii_case(v)) {
+            Err(_) => match r
+                .param
+                .labels
+                .iter()
+                .find(|(_, l)| l.eq_ignore_ascii_case(v))
+            {
                 Some((n, _)) => *n,
                 None => return eprintln!("zła wartość {kv}"),
             },
