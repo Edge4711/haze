@@ -5148,7 +5148,7 @@ fn bind(ui: &MainWindow) {
                 }
                 // interfaces have two inputs and the other one often holds a microphone:
                 // ask which one is the guitar (the picker closes after this callback)
-                let katana = d.as_ref().is_some_and(|d| haze_dsp::engine::is_katana(&d.id) || haze_dsp::engine::is_katana(&d.label));
+                let katana = d.as_ref().is_some_and(|d| haze_dsp::engine::is_katana(&d.id));
                 if d.is_some_and(|d| d.id != "default") {
                     Timer::single_shot(Duration::ZERO, move || with_app(|a| {
                         let cur = a.audio_cfg.channel.map_or(0, |c| c as i32 + 1);
