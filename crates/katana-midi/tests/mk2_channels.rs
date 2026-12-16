@@ -116,17 +116,14 @@ fn rapid_selects_end_on_the_last_channel() {
 fn knob_reports_are_ignored_while_the_channel_loads() {
     let amp = amp();
     let (dev, rx) = start(&amp);
+    let t0 = Instant::now();
     dev.send(Cmd::SelectSlot(6));
-    // the amp only reports a knob after it has received the select (and echoed it)
-    let m = Model::Mk2;
-    let select = m.dt1(0x00, m.current_patch_number(), &[0, 6]);
-    let deadline = Instant::now() + T;
-    while !amp.sent().contains(&select) {
-        assert!(Instant::now() < deadline, "select never reached the amp");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    // the read of the new edit buffer is over: a knob report now reaches the settle window
+    wait_for(&rx, T, |e| is_temp(e, 6));
+    let loaded = Instant::now();
+    eprintln!("select to loaded edit buffer: {:?}", loaded - t0);
     amp.turn_knob(gain_rel(), &[42]);
-    // watch the whole load window: no event may be a knob report
+    // no event within 300 ms may be a knob report
     let mut seen: Vec<Event> = vec![];
     let end = Instant::now() + Duration::from_millis(300);
     while let Ok(e) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
@@ -136,6 +133,7 @@ fn knob_reports_are_ignored_while_the_channel_loads() {
         !seen.iter().any(|e| matches!(e, Event::TempEdited { .. })),
         "{seen:?}"
     );
+    // the window opened before `loaded`: 700 ms after it is past the 600 ms window
     std::thread::sleep(Duration::from_millis(700));
     amp.turn_knob(gain_rel(), &[42]);
     let rel = gain_rel();
@@ -168,7 +166,7 @@ fn silent_amp_times_out_with_an_error() {
     dev.send(Cmd::ReadTemp);
     wait_for(
         &rx,
-        Duration::from_secs(2),
+        T,
         |e| matches!(e, Event::Error(m) if m.starts_with("No reply from the amp")),
     );
 }
