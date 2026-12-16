@@ -507,18 +507,14 @@ pub fn pick(
         ));
     }
     // amps: A2 models first; a tone picked through another path may have only A1 ones
-    let archs: &[&str] = if kind == Kind::Nam {
-        &["2", "1"]
+    let archs: &[Option<&str>] = if kind == Kind::Nam {
+        &[Some("2"), Some("1")]
     } else {
-        &[""]
+        &[None]
     };
     let mut list = vec![];
     for arch in archs {
-        let q = if arch.is_empty() {
-            String::new()
-        } else {
-            format!("&architecture={arch}")
-        };
+        let q = arch.map_or(String::new(), |v| format!("&architecture={v}"));
         let models = get_json(
             &a,
             &format!("{API}/models?tone_id={tone_id}&page_size=300{q}"),
