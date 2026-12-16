@@ -1,0 +1,32 @@
+# Test data
+
+## `mk2_select_slot.trace`
+
+A BOSS Tone Studio (BTS) session with a KATANA-100 MkII: connect, select A1, B2, A1, quit.
+All patch data is masked; the converter `tools/bts_trace_to_fixture.py` does that.
+
+Format, one message per line:
+
+- `> <hex>`: host to amp. `< <hex>`: amp to host. Hex is upper-case, no spaces.
+- `<dir> DT1 <addr 8 hex> len=<n> masked`: any DT1, in either direction, except the two kept below
+  (patches and the amp's system settings are the user's own). Its data and checksum are removed; `n`
+  is the data length in bytes. `addr` is the 4 wire address bytes. Only DT1s to the current patch
+  number (`00 01 00 00`) and to editor mode (`7F 00 00 01`) stay in full, like RQ1s and the
+  identity messages.
+- `<dir> DT1 <addr 8 hex> len>=<n> masked`: the same, for a message BTS logged cut (see below);
+  `n` is the number of data bytes visible before the cut, so the real length is at least `n`.
+- `#` starts a comment.
+
+## Recording a new trace
+
+1. Quit Haze (only one program may hold the amp's MIDI port) and set up BTS MIDI logging.
+2. `make trace > /tmp/bts.log 2>&1`, do the steps in BTS, quit BTS with Cmd-Q.
+3. `python3 -I tools/bts_trace_to_fixture.py /tmp/bts.log > crates/katana-midi/tests/data/<name>.trace`
+4. Check by eye: `grep -c masked <fixture>` is more than 0 and
+   `grep -E '^[<>] F041000000003312' <fixture>` lists only addresses `00010000` and `7F000001`.
+
+The raw log holds your own patches: keep it outside the repository and never commit it.
+The converter reads only `[trace] -> $$midi_send [...]` (host to amp) and `[trace] <- midi.message [...]`
+(amp to host) lines and only SysEx messages. BTS cuts each traced argument to 120 hex characters
+(60 bytes); a cut message has no trailing `F7`. The converter exits with an error for a cut message
+that is not a masked DT1.

@@ -21,6 +21,8 @@ struct State {
     /// Byte-addressed memory, by linear address.
     mem: HashMap<u32, u8>,
     sent: Vec<Vec<u8>>,
+    /// Every message the amp sent, with the number of host messages received when it was sent.
+    replies: Vec<(usize, Vec<u8>)>,
     unplugged: bool,
     silent_rq1: bool,
     incoming: Option<Incoming>,
@@ -40,6 +42,7 @@ impl FakeAmp {
             current: 1,
             mem: HashMap::new(),
             sent: vec![],
+            replies: vec![],
             unplugged: false,
             silent_rq1: false,
             incoming: None,
@@ -59,6 +62,12 @@ impl FakeAmp {
     /// Every message Haze sent, in order.
     pub fn sent(&self) -> Vec<Vec<u8>> {
         self.0.lock().unwrap().sent.clone()
+    }
+
+    /// Every message the amp sent, as `(n, bytes)`: `n` host messages had been received by then,
+    /// so the answers to host message `i` have `n == i + 1`.
+    pub fn replies(&self) -> Vec<(usize, Vec<u8>)> {
+        self.0.lock().unwrap().replies.clone()
     }
 
     pub fn set_unplugged(&self, on: bool) {
@@ -106,7 +115,8 @@ impl State {
         }
     }
 
-    fn reply(&self, msg: &[u8]) {
+    fn reply(&mut self, msg: &[u8]) {
+        self.replies.push((self.sent.len(), msg.to_vec()));
         self.incoming.as_ref().expect("amp not opened").deliver(msg);
     }
 
@@ -143,8 +153,20 @@ impl State {
             self.current = s;
             self.load_temp(s);
             self.reply(msg);
-            for r in self.slots[s as usize].dt1_messages(DEV, m.temp_patch(), true) {
-                self.reply(&r);
+            // The real amp pushes the edit buffer as two runs of DT1s of up to 241 bytes
+            // (tests/data/mk2_select_slot.trace): from the start to the end of KnobAsgn, and from
+            // ExpPedalAsgn to 6 bytes past the last mapped block.
+            let b = m.blocks();
+            let at = |key: &str| b[m.block_index(key).unwrap()].addr;
+            let end = b.iter().map(|b| b.addr + b.len as u32).max().unwrap() + 6;
+            for (from, to) in [(0, at("KnobAsgn") + 34), (at("ExpPedalAsgn"), end)] {
+                let mut a = from;
+                while a < to {
+                    let n = (to - a).min(241);
+                    let data = self.read_mem(m.temp_patch() + a, n);
+                    self.reply(&m.dt1(DEV, m.temp_patch() + a, &data));
+                    a += n;
+                }
             }
         }
     }
