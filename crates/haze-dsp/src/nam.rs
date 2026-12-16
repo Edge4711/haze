@@ -1,6 +1,6 @@
 //! Neural Amp Modeler captures (`.nam`) as the AMP stage, in plain Rust.
 //!
-//! A `.nam` file is JSON: `architecture` ("WaveNet" or "LSTM"), `config`, a flat `weights`
+//! A `.nam` file is JSON: `architecture` ("WaveNet", "LSTM" or the A2 "SlimmableContainer"), `config`, a flat `weights`
 //! array, `sample_rate`, `metadata`. The layout follows NeuralAmpModelerCore
 //! (sdatkinson/NeuralAmpModelerCore, `NAM/wavenet/model.cpp`, `NAM/lstm.cpp`, `NAM/dsp.cpp`):
 //!
@@ -435,23 +435,31 @@ impl WaveNet {
                 .into_iter()
                 .map(Act::parse)
                 .collect::<Result<_, _>>()?;
-            let second = if s["secondary_activation"].is_null() {
-                Act::Sigmoid
-            } else {
-                Act::parse(&s["secondary_activation"])?
-            };
-            let gates: Vec<Gate> = match &s["gating_mode"] {
-                Value::Null => vec![
-                    if s["gated"].as_bool().unwrap_or(false) {
-                        Gate::Gated(second)
+            let seconds: Vec<Act> = per_layer(&s["secondary_activation"], n)
+                .into_iter()
+                .map(|a| {
+                    if a.is_null() {
+                        Ok(Act::Sigmoid)
                     } else {
-                        Gate::None
-                    };
-                    n
-                ],
+                        Act::parse(a)
+                    }
+                })
+                .collect::<Result<_, _>>()?;
+            let gates: Vec<Gate> = match &s["gating_mode"] {
+                Value::Null => seconds
+                    .iter()
+                    .map(|&second| {
+                        if s["gated"].as_bool().unwrap_or(false) {
+                            Gate::Gated(second)
+                        } else {
+                            Gate::None
+                        }
+                    })
+                    .collect(),
                 g => per_layer(g, n)
                     .into_iter()
-                    .map(|m| match m.as_str().unwrap_or("none") {
+                    .zip(&seconds)
+                    .map(|(m, &second)| match m.as_str().unwrap_or("none") {
                         "gated" => Ok(Gate::Gated(second)),
                         "blended" => Ok(Gate::Blended(second)),
                         "none" => Ok(Gate::None),
@@ -806,6 +814,10 @@ pub struct NamModel {
 impl NamModel {
     pub fn parse(json: &[u8]) -> Result<NamModel, String> {
         let v: Value = serde_json::from_slice(json).map_err(|e| format!(".nam: {e}"))?;
+        Self::from_value(&v)
+    }
+
+    fn from_value(v: &Value) -> Result<NamModel, String> {
         let arch = v["architecture"]
             .as_str()
             .ok_or(".nam: no architecture")?
@@ -817,12 +829,15 @@ impl NamModel {
             .map(|x| x.as_f64().unwrap_or(0.0) as f32)
             .collect();
         let cfg = &v["config"];
+        if arch == "SlimmableContainer" {
+            return Self::from_container(v);
+        }
         let net = match arch.as_str() {
             "WaveNet" => Net::WaveNet(WaveNet::build(cfg, &weights)?),
             "LSTM" => Net::Lstm(Lstm::build(cfg, &weights)?),
             other => {
                 return Err(format!(
-                    ".nam architecture {other} is not supported (WaveNet, LSTM)"
+                    ".nam architecture {other} is not supported (WaveNet, LSTM, SlimmableContainer)"
                 ))
             }
         };
@@ -863,6 +878,34 @@ impl NamModel {
             full_rig,
             loudness,
         })
+    }
+
+    /// A2 file: the submodel with the largest `max_value`, built like a plain `.nam`.
+    fn from_container(v: &Value) -> Result<NamModel, String> {
+        let sub = v["config"]["submodels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .max_by(|a, b| {
+                let key = |s: &Value| s["max_value"].as_f64().unwrap_or(f64::NEG_INFINITY);
+                key(a).total_cmp(&key(b))
+            })
+            .ok_or(".nam SlimmableContainer has no submodels")?;
+        let inner = &sub["model"];
+        let mut m = Self::from_value(inner)?;
+        m.architecture = format!("{} A2", m.architecture);
+        if let Some(r) = v["sample_rate"].as_f64().filter(|r| *r > 0.0) {
+            if !inner["sample_rate"].as_f64().is_some_and(|r| r > 0.0) {
+                m.sample_rate = r as f32;
+            }
+        }
+        if m.loudness.is_none() {
+            m.loudness = v["metadata"]["loudness"].as_f64().map(|x| x as f32);
+        }
+        if let Some(g) = v["metadata"]["gear_type"].as_str() {
+            m.full_rig = g.contains("cab") || g == "full_rig";
+        }
+        Ok(m)
     }
 
     #[inline]
@@ -1166,6 +1209,92 @@ mod tests {
     fn nam(arch: &str, cfg: Value, w: Vec<f32>) -> NamModel {
         let j = serde_json::json!({"version": "0.5.4", "architecture": arch, "config": cfg, "weights": w, "sample_rate": 48000});
         NamModel::parse(j.to_string().as_bytes()).unwrap()
+    }
+
+    fn container(subs: &[(f64, String)], meta: Value) -> Vec<u8> {
+        let submodels: Vec<Value> = subs
+            .iter()
+            .map(|(mv, j)| {
+                let mut m: Value = serde_json::from_str(j).unwrap();
+                m["metadata"] = serde_json::json!({"loudness": -20.0 - mv});
+                serde_json::json!({"max_value": mv, "model": m})
+            })
+            .collect();
+        serde_json::json!({"version": "0.7.0", "architecture": "SlimmableContainer",
+            "config": {"submodels": submodels}, "weights": [], "sample_rate": 44100, "metadata": meta})
+        .to_string()
+        .into_bytes()
+    }
+
+    fn run(m: &mut NamModel) -> Vec<f32> {
+        (0..1500)
+            .map(|i| m.tick(0.3 * (i as f32 * 0.07).sin()))
+            .collect()
+    }
+
+    #[test]
+    fn slimmable_container_plays_the_largest_submodel() {
+        let small = synth_wavenet(4, 7);
+        let big = synth_wavenet(8, 9);
+        let meta = serde_json::json!({"gear_type": "full_rig", "loudness": -1.0});
+        let mut want = NamModel::parse(big.as_bytes()).unwrap();
+        let want = run(&mut want);
+        for order in [
+            vec![(0.5, small.clone()), (1.0, big.clone())],
+            vec![(1.0, big.clone()), (0.5, small.clone())],
+        ] {
+            let mut m = NamModel::parse(&container(&order, meta.clone())).unwrap();
+            assert_eq!(m.architecture, "WaveNet A2");
+            assert_eq!(m.sample_rate, 48000.0);
+            assert_eq!(run(&mut m), want);
+        }
+    }
+
+    #[test]
+    fn slimmable_container_metadata() {
+        let subs = [(0.5, synth_wavenet(4, 7)), (1.0, synth_wavenet(8, 9))];
+        let m = NamModel::parse(&container(
+            &subs,
+            serde_json::json!({"gear_type": "full_rig", "loudness": -1.0}),
+        ))
+        .unwrap();
+        assert_eq!(m.loudness, Some(-21.0));
+        assert!(m.full_rig);
+        let m =
+            NamModel::parse(&container(&subs, serde_json::json!({"gear_type": "amp"}))).unwrap();
+        assert!(!m.full_rig);
+    }
+
+    #[test]
+    fn slimmable_container_without_submodels_is_an_error() {
+        let e = NamModel::parse(&container(&[], serde_json::json!({})))
+            .err()
+            .unwrap();
+        assert!(e.contains("no submodels"), "{e}");
+        let j = r#"{"architecture":"SlimmableContainer","config":{},"weights":[]}"#;
+        assert!(NamModel::parse(j.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn secondary_activation_list_of_nulls_equals_null() {
+        let base: Value = serde_json::from_str(&synth_wavenet(8, 3)).unwrap();
+        let play = |sec: Option<Value>| {
+            let mut v = base.clone();
+            for l in v["config"]["layers"].as_array_mut().unwrap() {
+                let n = l["dilations"].as_array().unwrap().len();
+                l["gating_mode"] = serde_json::json!(vec!["none"; n]);
+                if let Some(s) = &sec {
+                    l["secondary_activation"] = if s.is_null() {
+                        Value::Null
+                    } else {
+                        serde_json::json!(vec![Value::Null; n])
+                    };
+                }
+            }
+            run(&mut NamModel::parse(v.to_string().as_bytes()).unwrap())
+        };
+        assert_eq!(play(Some(Value::Null)), play(Some(serde_json::json!([]))));
+        assert_eq!(play(None), play(Some(serde_json::json!([]))));
     }
 
     /// One array, one layer, 1 channel, kernel 2, dilation 2, Hardtanh (exact), head 1:
