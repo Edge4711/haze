@@ -10,6 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const DEV: u8 = 0x00;
+/// Length of the KnobAsgn block; the first run of the select push ends with it.
+const KNOB_ASGN_LEN: u32 = 34;
+/// Bytes the real amp sends past the last mapped block (the trace ends at 60000F44 + 4).
+const UNMAPPED_TAIL: u32 = 6;
 /// KATANA-100 MkII Identity Reply, device id 0x00.
 const IDENTITY_REPLY: [u8; 15] = [
     0xF0, 0x7E, 0x00, 0x06, 0x02, 0x41, 0x33, 0x03, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0xF7,
@@ -153,13 +157,16 @@ impl State {
             self.current = s;
             self.load_temp(s);
             self.reply(msg);
-            // The real amp pushes the edit buffer as two runs of DT1s of up to 241 bytes
-            // (tests/data/mk2_select_slot.trace): from the start to the end of KnobAsgn, and from
-            // ExpPedalAsgn to 6 bytes past the last mapped block.
+            // The real amp pushes the edit buffer as two runs of DT1s (tests/data/mk2_select_slot.trace).
+            // BTS cut the logged lengths at 60 bytes, so the 241-byte chunk and the run boundaries
+            // are inferred from the DT1 addresses; the one complete tail is 60000F44 len=4.
             let b = m.blocks();
             let at = |key: &str| b[m.block_index(key).unwrap()].addr;
-            let end = b.iter().map(|b| b.addr + b.len as u32).max().unwrap() + 6;
-            for (from, to) in [(0, at("KnobAsgn") + 34), (at("ExpPedalAsgn"), end)] {
+            let end = b.iter().map(|b| b.addr + b.len as u32).max().unwrap() + UNMAPPED_TAIL;
+            for (from, to) in [
+                (0, at("KnobAsgn") + KNOB_ASGN_LEN),
+                (at("ExpPedalAsgn"), end),
+            ] {
                 let mut a = from;
                 while a < to {
                     let n = (to - a).min(241);

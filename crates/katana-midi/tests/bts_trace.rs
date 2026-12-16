@@ -101,11 +101,11 @@ fn haze_sends_the_same_select_as_bts() {
         .collect();
     assert_eq!(selects.len(), 3, "the trace selects A1, B2, A1");
     for (s, bytes) in selects {
-        let (amp, _) = select(s);
+        let (amp, before) = select(s);
+        let after = amp.sent().split_off(before);
         assert!(
-            amp.sent().contains(&bytes),
-            "Haze did not send BTS's select for slot {s}: {:02X?}",
-            amp.sent()
+            after.contains(&bytes),
+            "Haze did not send BTS's select for slot {s}: {after:02X?}"
         );
     }
 }
@@ -160,6 +160,14 @@ fn fake_amp_answers_a_select_like_the_real_amp() {
         };
         let real_m = masked(real[1..].to_vec());
         let fake_m = masked(fake[1..].iter().collect());
+        assert!(
+            !real_m.is_empty(),
+            "no masked DT1 after select {s} in the trace"
+        );
+        assert!(
+            !fake_m.is_empty(),
+            "the fake sent no masked DT1 after select {s}"
+        );
         assert_eq!(
             real_m.iter().map(|m| m.0).collect::<Vec<_>>(),
             fake_m.iter().map(|m| m.0).collect::<Vec<_>>(),

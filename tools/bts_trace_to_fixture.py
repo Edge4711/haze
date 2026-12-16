@@ -6,26 +6,31 @@ Usage: python3 -I tools/bts_trace_to_fixture.py <log> > fixture.trace
 Input lines (all others are ignored):
   [trace] -> $$midi_send ['<hex>', ...]    host to amp
   [trace] <- midi.message ['<hex>', ...]   amp to host
-Only SysEx messages are kept. Every DT1, in both directions, is written without
-its data and checksum (patches and the amp's system settings are the user's own),
-except DT1s to the current patch number (wire address 00 01 00 00) and to editor
-mode (7F 00 00 01), which stay in full. BTS cuts each traced argument to 120 hex
-characters; a cut message has no trailing F7. A cut message that is not a masked
-DT1 is an error.
+Non-SysEx messages are ignored. The converter fails closed: a SysEx is written raw
+only if it is on this allowlist, and anything else is an error (naming the line
+number, never the data):
+  - a complete MkII RQ1 (F0 41 <dev> 00 00 00 33 11 ..., 18 bytes)
+  - the identity request (F0 7E <dev> 06 01 F7) and reply (F0 7E <dev> 06 02 41 ..., 15 bytes)
+  - a MkII DT1 to the current patch number (wire address 00 01 00 00, 2 data bytes) or to
+    editor mode (7F 00 00 01, 1 data byte)
+Every other MkII DT1, in both directions, is written without its data and checksum
+(patches and the amp's system settings are the user's own). BTS cuts each traced
+argument to 120 hex characters; a cut message has no trailing F7. A cut message
+that is not a masked MkII DT1 is an error.
 """
 import re
 import sys
 
-DT1_HEAD = "F0410000000033" + "12"
 CUT_AT = 120
+MK2 = bytes([0xF0, 0x41])
+KEEP = {  # wire address -> exact data length
+    bytes([0x00, 0x01, 0x00, 0x00]): 2,
+    bytes([0x7F, 0x00, 0x00, 0x01]): 1,
+}
 
 
-KEEP = ([0x00, 0x01, 0x00, 0x00], [0x7F, 0x00, 0x00, 0x01])
-
-
-def masked_area(addr):
-    """addr: 4 wire address bytes. Every DT1 is masked except the whitelist."""
-    return addr not in KEEP
+def is_mk2(b, cmd):
+    return len(b) >= 8 and b[:2] == MK2 and b[3:7] == bytes([0, 0, 0, 0x33]) and b[7] == cmd
 
 
 def convert(path):
@@ -40,26 +45,42 @@ def convert(path):
             arrow = "<"
         else:
             continue
+
+        def bad(why):
+            sys.exit(f"line {lineno}: {why}")
+
         for hexs in re.findall(r"'([0-9A-Fa-f]*)'", rest):
             hexs = hexs.upper()
             if not hexs.startswith("F0"):
                 continue
-            cut = not hexs.endswith("F7")
-            if cut and len(hexs) != CUT_AT:
-                sys.exit(f"line {lineno}: unterminated message of unexpected length")
+            if len(hexs) % 2:
+                bad("odd hex length")
             b = bytes.fromhex(hexs)
-            if len(b) >= 12 and b[1] == 0x41 and b[6] == 0x33 and b[7] == 0x12 and masked_area(list(b[8:12])):
-                addr = b[8:12].hex().upper()
-                if cut:
-                    n = len(b) - 12
-                    out.append(f"{arrow} DT1 {addr} len>={n} masked")
+            cut = b[-1] != 0xF7
+            if any(x > 0x7F for x in (b[1:] if cut else b[1:-1])):
+                bad("malformed SysEx")
+            if cut and len(hexs) != CUT_AT:
+                bad("unterminated message of unexpected length")
+            if is_mk2(b, 0x12) and len(b) >= 12:
+                addr = b[8:12]
+                if addr in KEEP:
+                    if cut or len(b) != 12 + KEEP[addr] + 2:
+                        bad("kept DT1 with unexpected length")
+                    out.append(f"{arrow} {hexs}")
+                elif cut:
+                    out.append(f"{arrow} DT1 {addr.hex().upper()} len>={len(b) - 12} masked")
                 else:
-                    n = len(b) - 12 - 2  # checksum and F7
-                    out.append(f"{arrow} DT1 {addr} len={n} masked")
+                    out.append(f"{arrow} DT1 {addr.hex().upper()} len={len(b) - 14} masked")
             elif cut:
-                sys.exit(f"line {lineno}: cut message that is not a masked DT1")
-            else:
+                bad("cut message that is not a masked DT1")
+            elif is_mk2(b, 0x11) and len(b) == 18:
                 out.append(f"{arrow} {hexs}")
+            elif b[:2] == bytes([0xF0, 0x7E]) and b[3:5] == bytes([0x06, 0x01]) and len(b) == 6:
+                out.append(f"{arrow} {hexs}")
+            elif b[:2] == bytes([0xF0, 0x7E]) and b[3:6] == bytes([0x06, 0x02, 0x41]) and len(b) == 15:
+                out.append(f"{arrow} {hexs}")
+            else:
+                bad("SysEx not on the allowlist")
     return out
 
 
