@@ -811,6 +811,13 @@ pub struct NamModel {
     pub loudness: Option<f32>,
 }
 
+/// `metadata.gear_type` names a cabinet; `None` when the file has no gear_type.
+fn gear_full_rig(meta: &Value) -> Option<bool> {
+    meta["gear_type"]
+        .as_str()
+        .map(|g| g.contains("cab") || g == "full_rig")
+}
+
 impl NamModel {
     pub fn parse(json: &[u8]) -> Result<NamModel, String> {
         let v: Value = serde_json::from_slice(json).map_err(|e| format!(".nam: {e}"))?;
@@ -822,6 +829,9 @@ impl NamModel {
             .as_str()
             .ok_or(".nam: no architecture")?
             .to_string();
+        if arch == "SlimmableContainer" {
+            return Self::from_container(v);
+        }
         let weights: Vec<f32> = v["weights"]
             .as_array()
             .ok_or(".nam: no weights")?
@@ -829,9 +839,6 @@ impl NamModel {
             .map(|x| x.as_f64().unwrap_or(0.0) as f32)
             .collect();
         let cfg = &v["config"];
-        if arch == "SlimmableContainer" {
-            return Self::from_container(v);
-        }
         let net = match arch.as_str() {
             "WaveNet" => Net::WaveNet(WaveNet::build(cfg, &weights)?),
             "LSTM" => Net::Lstm(Lstm::build(cfg, &weights)?),
@@ -846,9 +853,7 @@ impl NamModel {
             .filter(|r| *r > 0.0)
             .unwrap_or(48000.0) as f32;
         let meta = &v["metadata"];
-        let full_rig = meta["gear_type"]
-            .as_str()
-            .is_some_and(|g| g.contains("cab") || g == "full_rig");
+        let full_rig = gear_full_rig(meta).unwrap_or(false);
         let loudness = meta["loudness"].as_f64().map(|x| x as f32);
         let macs = match &net {
             Net::WaveNet(w) => w
@@ -902,8 +907,8 @@ impl NamModel {
         if m.loudness.is_none() {
             m.loudness = v["metadata"]["loudness"].as_f64().map(|x| x as f32);
         }
-        if let Some(g) = v["metadata"]["gear_type"].as_str() {
-            m.full_rig = g.contains("cab") || g == "full_rig";
+        if let Some(r) = gear_full_rig(&v["metadata"]) {
+            m.full_rig = r;
         }
         Ok(m)
     }
@@ -1263,6 +1268,19 @@ mod tests {
         let m =
             NamModel::parse(&container(&subs, serde_json::json!({"gear_type": "amp"}))).unwrap();
         assert!(!m.full_rig);
+    }
+
+    #[test]
+    fn slimmable_container_falls_back_to_container_fields() {
+        let mut sub: Value = serde_json::from_str(&synth_wavenet(4, 7)).unwrap();
+        sub.as_object_mut().unwrap().remove("sample_rate");
+        sub.as_object_mut().unwrap().remove("metadata");
+        let j = serde_json::json!({"architecture": "SlimmableContainer",
+            "config": {"submodels": [{"max_value": 1.0, "model": sub}]},
+            "sample_rate": 44100, "metadata": {"loudness": -7.5}});
+        let m = NamModel::parse(j.to_string().as_bytes()).unwrap();
+        assert_eq!(m.loudness, Some(-7.5));
+        assert_eq!(m.sample_rate, 44100.0);
     }
 
     #[test]
