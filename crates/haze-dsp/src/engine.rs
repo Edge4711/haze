@@ -275,9 +275,14 @@ impl Engine {
         let in_stream = if let Some(want) = cfg.input.as_deref() {
             let dev = find_device(&host, want, true).ok_or(format!("input {want} not found"))?;
             let sup = dev.default_input_config().map_err(|e| e.to_string())?;
-            let fixed = cfg
-                .channel
-                .or_else(|| katana_dry_channel(want, sup.channels()));
+            // the device's own name too: `want` is "default" when the KATANA is the system input
+            let fixed = cfg.channel.or_else(|| {
+                katana_dry_channel(want, sup.channels()).or_else(|| {
+                    dev.name()
+                        .ok()
+                        .and_then(|n| katana_dry_channel(&n, sup.channels()))
+                })
+            });
             let mut last_err = String::new();
             let mut got = None;
             // CoreAudio calls back once per IO buffer and its threads are real-time, so the
@@ -461,7 +466,12 @@ fn promote_audio_thread() -> u32 {
 /// only, so it would send the wet signal into the PC engine: amp, cabinet and effects twice.
 /// With the channel on auto, a KATANA input uses input 3 (0-based 2).
 fn katana_dry_channel(name: &str, channels: u16) -> Option<usize> {
-    (channels >= 4 && name.to_ascii_lowercase().contains("katana")).then_some(2)
+    (channels >= 4 && is_katana(name)).then_some(2)
+}
+
+/// The audio device is a BOSS KATANA (friendly name or ALSA card id).
+pub fn is_katana(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("katana")
 }
 
 fn build_in<T: SizedSample>(
@@ -683,7 +693,8 @@ mod tests {
         // macOS / Windows friendly names and an ALSA card name
         assert_eq!(katana_dry_channel("KATANA", 4), Some(2));
         assert_eq!(katana_dry_channel("IN (KATANA)", 4), Some(2));
-        assert_eq!(katana_dry_channel("hw:CARD=KATANA,DEV=0", 4), Some(2));
+        assert_eq!(katana_dry_channel("front:CARD=KATANA,DEV=0", 4), Some(2));
+        assert_eq!(katana_dry_channel("katana", 6), Some(2));
         // fewer than 4 inputs: no dry pair to pick, keep the auto pick
         assert_eq!(katana_dry_channel("KATANA", 2), None);
         // any other interface keeps the auto pick
