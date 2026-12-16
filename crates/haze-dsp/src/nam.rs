@@ -1,8 +1,8 @@
 //! Neural Amp Modeler captures (`.nam`) as the AMP stage, in plain Rust.
 //!
-//! A `.nam` file is JSON: `architecture` ("WaveNet", "LSTM" or the A2 "SlimmableContainer"), `config`, a flat `weights`
-//! array, `sample_rate`, `metadata`. The layout follows NeuralAmpModelerCore
-//! (sdatkinson/NeuralAmpModelerCore, `NAM/wavenet/model.cpp`, `NAM/lstm.cpp`, `NAM/dsp.cpp`):
+//! A `.nam` file is JSON: `architecture` ("WaveNet", "LSTM" or the A2 "SlimmableContainer"),
+//! `config`, a flat `weights` array, `sample_rate`, `metadata`. The layout follows
+//! NeuralAmpModelerCore (sdatkinson/NeuralAmpModelerCore, `NAM/wavenet/model.cpp`, `NAM/lstm.cpp`, `NAM/dsp.cpp`):
 //!
 //! * Conv1D weights are `[out][in][tap]` then the bias; tap `K-1` is the current sample, tap 0
 //!   lies `(K-1)·dilation` samples back. Conv1x1 weights are `[out][in]` then the bias.
@@ -17,7 +17,9 @@
 //!
 //! Supported: standard WaveNet ("A1": standard / lite / feather / nano), the generic WaveNet
 //! keys of the newer core (bottleneck, per-layer kernel sizes and activations, gating modes,
-//! head 1x1, head kernel) with groups = 1 and no FiLM / post-stack head / slimmable, and LSTM.
+//! head 1x1, head kernel) with groups = 1 and no FiLM / post-stack head, and LSTM. An A2
+//! SlimmableContainer file is played by its largest submodel; `slimmable` inside a WaveNet
+//! config is still refused.
 //! Anything else is refused with a reason, never guessed.
 //!
 //! Real time: everything is allocated in [`NamAmp::load`]; [`NamAmp::tick`] only reads and
@@ -844,8 +846,8 @@ impl NamModel {
             "LSTM" => Net::Lstm(Lstm::build(cfg, &weights)?),
             other => {
                 return Err(format!(
-                    ".nam architecture {other} is not supported (WaveNet, LSTM, SlimmableContainer)"
-                ))
+                ".nam architecture {other} is not supported (WaveNet, LSTM, A2 SlimmableContainer)"
+            ))
             }
         };
         let sample_rate = v["sample_rate"]
@@ -1271,6 +1273,22 @@ mod tests {
     }
 
     #[test]
+    fn slimmable_container_full_rig_from_submodel_gear_type() {
+        let mut sub: Value = serde_json::from_str(&synth_wavenet(4, 7)).unwrap();
+        sub["metadata"] = serde_json::json!({"gear_type": "amp_cab"});
+        let j = serde_json::json!({"architecture": "SlimmableContainer",
+            "config": {"submodels": [{"max_value": 1.0, "model": sub}]},
+            "sample_rate": 48000, "metadata": {}});
+        let m = NamModel::parse(j.to_string().as_bytes()).unwrap();
+        assert!(m.full_rig);
+        sub["metadata"] = serde_json::json!({"gear_type": "amp"});
+        let j = serde_json::json!({"architecture": "SlimmableContainer",
+            "config": {"submodels": [{"max_value": 1.0, "model": sub}]},
+            "sample_rate": 48000, "metadata": {}});
+        assert!(!NamModel::parse(j.to_string().as_bytes()).unwrap().full_rig);
+    }
+
+    #[test]
     fn slimmable_container_falls_back_to_container_fields() {
         let mut sub: Value = serde_json::from_str(&synth_wavenet(4, 7)).unwrap();
         sub.as_object_mut().unwrap().remove("sample_rate");
@@ -1293,26 +1311,53 @@ mod tests {
         assert!(NamModel::parse(j.as_bytes()).is_err());
     }
 
-    #[test]
-    fn secondary_activation_list_of_nulls_equals_null() {
-        let base: Value = serde_json::from_str(&synth_wavenet(8, 3)).unwrap();
-        let play = |sec: Option<Value>| {
-            let mut v = base.clone();
-            for l in v["config"]["layers"].as_array_mut().unwrap() {
-                let n = l["dilations"].as_array().unwrap().len();
-                l["gating_mode"] = serde_json::json!(vec!["none"; n]);
-                if let Some(s) = &sec {
-                    l["secondary_activation"] = if s.is_null() {
-                        Value::Null
-                    } else {
-                        serde_json::json!(vec![Value::Null; n])
-                    };
+    #[derive(Clone, Copy)]
+    enum Secondary {
+        Absent,
+        Null,
+        ListOfNulls,
+        ReluOnFirstLayer,
+    }
+
+    /// The synthetic WaveNet with every layer set to `gating` and `secondary_activation` set
+    /// as asked; gated layers need twice the conv and mixin outputs, so the weights are redrawn.
+    fn play_gated(gating: &str, sec: Secondary) -> Vec<f32> {
+        let mut v: Value = serde_json::from_str(&synth_wavenet(8, 3)).unwrap();
+        let mut extra = 0;
+        for l in v["config"]["layers"].as_array_mut().unwrap() {
+            let n = l["dilations"].as_array().unwrap().len();
+            let c = l["channels"].as_u64().unwrap() as usize;
+            extra += n * c * (3 * c + 2);
+            l["gating_mode"] = serde_json::json!(vec![gating; n]);
+            let mut list = vec![Value::Null; n];
+            list[0] = serde_json::json!("ReLU");
+            match sec {
+                Secondary::Absent => {}
+                Secondary::Null => l["secondary_activation"] = Value::Null,
+                Secondary::ListOfNulls => {
+                    l["secondary_activation"] = serde_json::json!(vec![Value::Null; n])
                 }
+                Secondary::ReluOnFirstLayer => l["secondary_activation"] = list.into(),
             }
-            run(&mut NamModel::parse(v.to_string().as_bytes()).unwrap())
-        };
-        assert_eq!(play(Some(Value::Null)), play(Some(serde_json::json!([]))));
-        assert_eq!(play(None), play(Some(serde_json::json!([]))));
+        }
+        let len = v["weights"].as_array().unwrap().len() + extra;
+        let mut w: Vec<f32> = (0..len)
+            .map(|i| ((i * 7919 % 211) as f32 / 211.0 - 0.5) * 0.4)
+            .collect();
+        *w.last_mut().unwrap() = 0.02;
+        v["weights"] = serde_json::json!(w);
+        run(&mut NamModel::parse(v.to_string().as_bytes()).unwrap())
+    }
+
+    #[test]
+    fn secondary_activation_per_layer_list() {
+        for gating in ["gated", "blended"] {
+            let none = play_gated(gating, Secondary::Null);
+            assert_eq!(play_gated(gating, Secondary::Absent), none, "{gating}");
+            assert_eq!(play_gated(gating, Secondary::ListOfNulls), none, "{gating}");
+            let relu = play_gated(gating, Secondary::ReluOnFirstLayer);
+            assert_ne!(relu, none, "{gating}: per-layer value must reach its layer");
+        }
     }
 
     /// One array, one layer, 1 channel, kernel 2, dilation 2, Hardtanh (exact), head 1:
