@@ -19,8 +19,11 @@ Format, one message per line:
 
 ## Recording a new trace
 
-1. Quit Haze (only one program may hold the amp's MIDI port) and set up BTS MIDI logging.
-2. `make trace > /tmp/bts.log 2>&1`, do the steps in BTS, quit BTS with Cmd-Q.
+1. Quit Haze (only one program may hold the amp's MIDI port).
+2. Record the session with a BOSS Tone Studio build that logs its MIDI bridge traffic as lines
+   `[trace] -> $$midi_send ['<hex>']` (host to amp) and `[trace] <- midi.message ['<hex>']` (amp to
+   host), each argument cut at 120 hex characters. This step is outside Haze. Do the steps in BTS,
+   quit BTS, and save the log as `/tmp/bts.log`.
 3. `python3 -I tools/bts_trace_to_fixture.py /tmp/bts.log > crates/katana-midi/tests/data/<name>.trace`
 4. Check by eye: `grep -c masked <fixture>` is more than 0 and
    `grep -E '^[<>] F041000000003312' <fixture>` lists only addresses `00010000` and `7F000001`.

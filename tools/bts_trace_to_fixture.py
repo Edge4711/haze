@@ -68,7 +68,10 @@ def convert(path):
                         bad("kept DT1 with unexpected length")
                     out.append(f"{arrow} {hexs}")
                 elif cut:
-                    out.append(f"{arrow} DT1 {addr.hex().upper()} len>={len(b) - 12} masked")
+                    # the last visible byte may be the checksum: count it out
+                    out.append(f"{arrow} DT1 {addr.hex().upper()} len>={len(b) - 13} masked")
+                elif len(b) < 15:
+                    bad("DT1 without data")
                 else:
                     out.append(f"{arrow} DT1 {addr.hex().upper()} len={len(b) - 14} masked")
             elif cut:
@@ -81,14 +84,17 @@ def convert(path):
                 out.append(f"{arrow} {hexs}")
             else:
                 bad("SysEx not on the allowlist")
+    if not out:
+        sys.exit("no SysEx message found in the log")
     return out
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: bts_trace_to_fixture.py <log>")
+    lines = convert(sys.argv[1])
     print("# BOSS Tone Studio trace, patch data masked (tools/bts_trace_to_fixture.py)")
-    for l in convert(sys.argv[1]):
+    for l in lines:
         print(l)
 
 

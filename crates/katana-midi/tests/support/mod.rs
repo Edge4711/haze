@@ -1,4 +1,12 @@
 //! A fake KATANA-100 MkII behind the [`Link`] seam, and a small harness to drive the actor.
+//!
+//! Assumptions of the fake:
+//! - It replies synchronously inside `send`, so the push after a select always lands before the
+//!   replies to later RQ1s. Real hardware can interleave them; rapid-select tests therefore check
+//!   only the final state.
+//! - It answers any RQ1 with one DT1; the real amp chunks at 241 bytes or less.
+//! - The select push (chunk size, run boundaries) is inferred from `tests/data/mk2_select_slot.trace`.
+#![allow(dead_code)] // shared by several test binaries, each uses a part
 
 use katana_core::patch::{blk, Patch};
 use katana_core::sysex;

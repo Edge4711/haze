@@ -99,17 +99,23 @@ fn rapid_selects_end_on_the_last_channel() {
     for s in [3, 4, 5] {
         dev.send(Cmd::SelectSlot(s));
     }
-    let (mut last_slot, mut last_temp) = (None, None);
-    let end = Instant::now() + Duration::from_secs(3);
-    while let Ok(e) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-        match e {
-            Event::CurrentSlot(s) => last_slot = Some(s),
-            Event::TempPatch(p) => last_temp = Some(p),
-            _ => {}
-        }
+    wait_for(&rx, T, |e| is_temp(e, 5));
+    // then a quiet period: nothing later may move the amp off channel 5
+    let mut later = vec![];
+    while let Ok(e) = rx.recv_timeout(Duration::from_millis(300)) {
+        later.push(e);
     }
-    assert_eq!(last_slot, Some(5));
-    assert!(last_temp.expect("a TempPatch").same_sound(&test_patch(5)));
+    let last_slot = later.iter().rev().find_map(|e| match e {
+        Event::CurrentSlot(s) => Some(*s),
+        _ => None,
+    });
+    assert!(matches!(last_slot, None | Some(5)), "{later:?}");
+    assert!(
+        later
+            .iter()
+            .all(|e| !matches!(e, Event::TempPatch(_)) || is_temp(e, 5)),
+        "{later:?}"
+    );
 }
 
 #[test]

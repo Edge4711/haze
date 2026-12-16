@@ -81,13 +81,13 @@ pub struct Device {
     tx: Sender<Msg>,
 }
 
-/// The sending half of an open amp connection.
+/// The sending half of an open amp connection. With [`Link`], the seam for tests and other transports.
 pub trait Transport: Send {
     /// Send one complete MIDI message (a SysEx message, F0 .. F7).
     fn send(&mut self, msg: &[u8]) -> Result<(), String>;
 }
 
-/// The way in for incoming MIDI. A [`Link`] hands every message the amp sends to [`Incoming::deliver`].
+/// The seam for tests and other transports: the way in for incoming MIDI. A [`Link`] hands every message the amp sends to [`Incoming::deliver`].
 #[derive(Clone)]
 pub struct Incoming(Sender<Msg>);
 
@@ -98,13 +98,13 @@ impl Incoming {
     }
 }
 
-/// An open connection to a KATANA: the port's name and the way to send to it.
+/// Part of the seam for tests and other transports. An open connection to a KATANA: the port's name and the way to send to it.
 pub struct Opened {
     pub port: String,
     pub transport: Box<dyn Transport>,
 }
 
-/// Finds and opens the amp's MIDI port. [`Link::open`] runs on every connect and every hotplug
+/// The seam for tests and other transports: finds and opens the amp's MIDI port. [`Link::open`] runs on every connect and every hotplug
 /// re-scan, so it must work more than once.
 pub trait Link: Send {
     /// `Ok(None)` means no KATANA was found.
@@ -168,7 +168,8 @@ impl Device {
         dev
     }
 
-    /// Like [`Device::spawn`] with a custom [`Link`] and no hotplug watcher.
+    /// Like [`Device::spawn`] with a custom [`Link`] and no hotplug watcher: the seam for tests and
+    /// other transports.
     pub fn spawn_with(link: Box<dyn Link>, emit: impl Fn(Event) + Send + 'static) -> Device {
         let (tx, rx) = channel();
         let tx2 = tx.clone();
